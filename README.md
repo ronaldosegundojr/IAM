@@ -5,7 +5,7 @@
 [![Build](https://github.com/ronaldosegundojr/IAM/actions/workflows/build.yml/badge.svg)](https://github.com/ronaldosegundojr/IAM/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Platforms](https://img.shields.io/badge/Windows%20%7C%20Linux-4B5563?logo=windows&logoColor=white)](#instalacao)
+[![Platforms](https://img.shields.io/badge/Windows%20%7C%20Linux-4B5563?logo=windows&logoColor=white)](#instalação)
 
 O **IAM** é um harness em Rust para conversar e trabalhar com agentes de IA usando **LLMs locais** (LM Studio, Ollama, llama.cpp e arquivos GGUF) e, quando você quiser, **modelos pagos** (Claude, ChatGPT, Gemini, DeepSeek, Kimi, OpenRouter, Groq, Mistral e xAI).
 
@@ -19,25 +19,24 @@ Ele usa o mesmo formato de skills, agentes, comandos, plugins e MCP do Claude Co
 
 ## Conteúdo
 
-- [Visão geral](#visao-geral)
+- [Visão geral](#visão-geral)
 - [Arquitetura](#arquitetura)
-- [Instalação](#instalacao)
+- [Instalação](#instalação)
 - [Primeiros passos](#primeiros-passos)
 - [Modelos e provedores](#modelos-e-provedores)
 - [Interface web](#interface-web)
-- [Agente, ferramentas e permissões](#agente-ferramentas-e-permissoes)
+- [Agente, ferramentas e permissões](#agente-ferramentas-e-permissões)
 - [Documentos, planilhas e diagramas](#documentos-planilhas-e-diagramas)
-- [Skills, agentes, comandos e plugins](#extensibilidade)
+- [Skills, agentes, comandos e plugins](#skills-agentes-comandos-e-plugins)
 - [Conectores MCP](#conectores-mcp)
-- [Notebooks (RAG) e memória](#rag-e-memoria)
-- [Configuração e pastas](#configuracao)
-- [Logs e diagnóstico](#logs-e-diagnostico)
-- [Segurança e privacidade](#seguranca-e-privacidade)
+- [Notebooks (RAG) e memória](#notebooks-rag-e-memória)
+- [Configuração e pastas](#configuração-e-pastas)
+- [Logs e diagnóstico](#logs-e-diagnóstico)
+- [Segurança e privacidade](#segurança-e-privacidade)
 - [Desenvolvimento](#desenvolvimento)
-- [Limitações conhecidas](#limitacoes)
-- [Licença e créditos](#licenca)
+- [Limitações conhecidas](#limitações-conhecidas)
+- [Licença e créditos](#licença-e-créditos)
 
-<a id="visao-geral"></a>
 ## Visão geral
 
 O IAM foi feito para quem quer um agente de IA **na própria máquina**, com controle sobre o modelo, as ferramentas e os dados. Em vez de ser só um chat, ele executa tarefas: lê e edita arquivos, roda comandos, pesquisa na web, navega, consulta bancos, gera planilhas, apresentações, documentos, PDFs e diagramas, e revisa o resultado visualmente.
@@ -54,9 +53,8 @@ O IAM foi feito para quem quer um agente de IA **na própria máquina**, com con
 
 Também fazem parte da experiência detalhes como os **bichinhos ASCII** (gato, baleia, raposa e robô), a cena inicial com o **olho em braille** ou a baleia, temas claro/escuro e tela de prévia de documentos.
 
-> O IAM é um projeto independente. “Claude” e “Claude Code” são marcas da Anthropic; o IAM apenas usa um formato de recursos compatível. Veja [Licença e créditos](#licenca).
+> O IAM é um projeto independente. “Claude” e “Claude Code” são marcas da Anthropic; o IAM apenas usa um formato de recursos compatível. Veja [Licença e créditos](#licença-e-créditos).
 
-<a id="arquitetura"></a>
 ## Arquitetura
 
 O IAM é um binário único em Rust. A interface web é servida pelo próprio binário a partir de `assets/ui.html`; o estado local fica em `~/.iam`. O loop do agente monta o contexto (instruções, skills, memória, trechos de RAG e ferramentas), chama o modelo, executa ferramentas com aprovação quando necessário e repete até concluir a tarefa.
@@ -81,7 +79,6 @@ flowchart LR
 - **Recursos** são carregados de `~/.iam`, `~/.claude`, `./.claude` e `./.iam`; plugins e MCP seguem o ecossistema Claude Code.
 - **Estado local** inclui `config.toml`, `sessions`, `logs`, `memory.md`, `notebooks`, `browser-profile`, `skills`, `agents`, `commands`, `plugins` e `mcp.json`.
 
-<a id="instalacao"></a>
 ## Instalação
 
 ### Requisitos
@@ -151,7 +148,6 @@ iam --help
 
 `iam init` cria/garante a pasta `~/.iam` com configuração, skills, agentes, comandos, pré-prompts, plugin de exemplo e conectores MCP desativados. O IAM não baixa modelos automaticamente: aponte para um servidor local ou carregue um GGUF.
 
-<a id="primeiros-passos"></a>
 ## Primeiros passos
 
 1. **Descubra seus modelos:**
@@ -200,7 +196,6 @@ iam --help
 
    As chaves ficam apenas no ambiente; nunca são gravadas no repositório.
 
-<a id="modelos-e-provedores"></a>
 ## Modelos e provedores
 
 | Onde | Exemplo | Observação |
@@ -293,7 +288,6 @@ iam link status
 
 As ferramentas (arquivos, terminal, navegador) rodam na máquina onde você está; só a inferência vai para a máquina remota.
 
-<a id="interface-web"></a>
 ## Interface web
 
 ```bash
@@ -322,7 +316,6 @@ O tema e a cor de destaque são configuráveis; a imagem acima mostra o tema esc
 
 `/help`, `/model`, `/models`, `/mode`, `/prompt`, `/prompts`, `/system`, `/context`, `/ps`, `/load`, `/unload`, `/search`, `/download`, `/logs`, `/clear`, `/compact`, `/resume`, `/skills`, `/agents`, `/tools`, `/mcp`, `/plugins`, `/todos`, `/pasta`, `/pasta+`, `/pastas`, `/notebook`, `/vision`, `/<comando-personalizado>` e `/<skill>`. `Ctrl+C` interrompe a resposta atual.
 
-<a id="agente-ferramentas-e-permissoes"></a>
 ## Agente, ferramentas e permissões
 
 O agente trabalha com ferramentas reais. As principais estão agrupadas abaixo; a lista exata aparece em `/tools` ou no painel de ferramentas.
@@ -396,7 +389,6 @@ Cada conversa tem uma **pasta principal** (onde rodam comandos e caminhos relati
 
 Em **Ajustes › Pastas de trabalho** ficam as pastas confiáveis (liberadas em todas as conversas), a pasta principal das novas conversas e a opção de restringir também a leitura às pastas liberadas. Fica em `[workspace]` no `config.toml`.
 
-<a id="documentos-planilhas-e-diagramas"></a>
 ## Documentos, planilhas e diagramas
 
 Para apresentações, Word, planilhas e PDFs, o agente segue o mesmo processo: carrega a skill do formato (`apresentacoes-design`, `documentos-word`, `planilhas-design`, `pdf-design`), planeja o roteiro, gera com a ferramenta pronta (sem escrever scripts), corrige avisos de layout e roda `preview_document` para revisão visual.
@@ -419,7 +411,6 @@ Paletas compartilhadas por planilhas, PDFs e diagramas: `oceano`, `esmeralda`, `
 
 `write_file` ajusta a codificação pelo tipo de arquivo: `.bat`/`.cmd` com CRLF (e `chcp 65001` quando há acentos), `.ps1` e `.csv` com BOM UTF-8 quando há acentos. A skill `scripts-windows` traz as regras de scripts; a `dependencias`, o que fazer quando falta algo instalado.
 
-<a id="extensibilidade"></a>
 ## Skills, agentes, comandos e plugins
 
 O IAM segue o formato do Claude Code e lê recursos de `~/.iam`, `~/.claude`, `./.claude` e `./.iam`:
@@ -463,9 +454,8 @@ Salve em `~/.iam/skills/revisar-sql/SKILL.md` (ou no projeto, em `.iam/skills/`)
 
 Um comando é um Markdown em `~/.iam/commands/`. Por exemplo, `revisar.md` vira `/revisar`. Use `$ARGUMENTS` para o texto completo ou `$1`, `$2` para argumentos posicionais. Os pré-prompts permitem trocar o tom/roteiro do agente sem reiniciar o IAM.
 
-> **Hooks do Claude Code** (`PreToolUse`, `PostToolUse` etc.) ainda não são executados. Plugins carregam skills, agentes, comandos e MCP; consulte [Limitações conhecidas](#limitacoes).
+> **Hooks do Claude Code** (`PreToolUse`, `PostToolUse` etc.) ainda não são executados. Plugins carregam skills, agentes, comandos e MCP; consulte [Limitações conhecidas](#limitações-conhecidas).
 
-<a id="conectores-mcp"></a>
 ## Conectores MCP
 
 O IAM fala MCP por **stdio**, **HTTP** e **SSE**, e conecta os servidores em segundo plano. As ferramentas aparecem no agente como `mcp__<servidor>__<ferramenta>` e são classificadas pelas permissões pelo nome.
@@ -486,7 +476,6 @@ O login OAuth 2.1 faz descoberta de metadados, registro dinâmico de cliente e P
 
 > Ferramentas MCP podem ler dados, enviar mensagens, alterar sistemas e executar comandos dependendo do servidor. Instale e conceda acesso apenas a servidores em que você confia.
 
-<a id="rag-e-memoria"></a>
 ## Notebooks (RAG) e memória
 
 ### Notebooks
@@ -518,7 +507,6 @@ Sem um modelo de embedding, os notebooks continuam funcionando com busca por pal
 
 Instruções de projeto (`IAM.md`, `CLAUDE.md`, `AGENTS.md`) são carregadas automaticamente e complementam a memória; use-as para regras permanentes do repositório.
 
-<a id="configuracao"></a>
 ## Configuração e pastas
 
 O diretório global é `~/.iam` (no Windows, `%USERPROFILE%\.iam`). A variável `IAM_HOME` pode apontar para outro diretório, útil para testes isolados.
@@ -537,13 +525,12 @@ O diretório global é `~/.iam` (no Windows, `%USERPROFILE%\.iam`). A variável 
 
 Arquivos locais do projeto podem ficar em `./.iam` (por exemplo, `./.iam/memory.md`) e `./.claude`; instruções do projeto podem estar em `IAM.md`, `CLAUDE.md` ou `AGENTS.md`. O IAM também lê recursos de `~/.claude` para compatibilidade.
 
-A maior parte das opções pode ser ajustada em **Ajustes** na interface web; as alterações vão para `config.toml`. Alguns exemplos de configuração aparecem nas seções de [permissões](#agente-ferramentas-e-permissoes), [modelos](#modelos-e-provedores) e [RAG](#rag-e-memoria).
+A maior parte das opções pode ser ajustada em **Ajustes** na interface web; as alterações vão para `config.toml`. Alguns exemplos de configuração aparecem nas seções de [permissões](#agente-ferramentas-e-permissões), [modelos](#modelos-e-provedores) e [RAG](#notebooks-rag-e-memória).
 
 ### Chaves e variáveis de ambiente
 
 As chaves de provedores pagos ficam em variáveis de ambiente (veja a lista em [Modelos e provedores](#modelos-e-provedores)). O GitHub pode usar `GITHUB_TOKEN` ou o token do `gh`; ferramentas MCP podem usar variáveis próprias. Nenhuma chave é necessária para usar apenas modelos locais.
 
-<a id="logs-e-diagnostico"></a>
 ## Logs e diagnóstico
 
 - `~/.iam/logs/iam-AAAA-MM-DD.jsonl` registra requisições (modelo, tokens de entrada/saída, tempo até o primeiro token, tokens/s, draft aceito), ferramentas (duração, erro), carregamentos, downloads, visão e OAuth.
@@ -552,7 +539,6 @@ As chaves de provedores pagos ficam em variáveis de ambiente (veja a lista em [
 - `iam doctor` verifica dependências; `iam ocr` verifica o OCR; `iam system` mostra CPU, RAM e VRAM; `iam models ps` mostra o que está carregado.
 - Em caso de erro do modelo, o IAM informa o motivo e, quando possível, recarrega ou ajusta o contexto automaticamente.
 
-<a id="seguranca-e-privacidade"></a>
 ## Segurança e privacidade
 
 - **Local por padrão.** Sessões, memória, notebooks, logs, perfil de navegador e configuração ficam em `~/.iam`. O IAM não exige conta nem serviço central e não inclui telemetria.
@@ -564,7 +550,6 @@ As chaves de provedores pagos ficam em variáveis de ambiente (veja a lista em [
 - **IAM Link:** proteja o endpoint com token e use sobre Tailscale/Headscale ou outra rede confiável; o token autoriza o acesso aos modelos.
 - **Navegador:** o modo `usuario` usa seus logins reais; o modo `proprio` mantém um perfil separado em `~/.iam/browser-profile`. Não compartilhe esse perfil.
 
-<a id="desenvolvimento"></a>
 ## Desenvolvimento
 
 ### Build e testes
@@ -620,7 +605,6 @@ Contribuições são bem-vindas! Abra uma issue para relatar problemas ou propor
 
 Para mudanças de interface, inclua uma captura de tela e verifique o tema claro e o escuro. Para mudanças em ferramentas, considere os modos de permissão e atualize a documentação ou as skills relacionadas.
 
-<a id="limitacoes"></a>
 ## Limitações conhecidas
 
 - O tool calling depende do modelo. Modelos muito pequenos ou “uncensored” erram o formato com frequência; nesses casos use `tool_format = "xml"` no preset.
@@ -634,7 +618,6 @@ Para mudanças de interface, inclua uma captura de tela e verifique o tema claro
 - O CI cobre Windows e Ubuntu; macOS não é testado oficialmente.
 - A versão `0.1.0` está em desenvolvimento ativo: formatos de configuração e detalhes de interface podem mudar.
 
-<a id="licenca"></a>
 ## Licença e créditos
 
 Este projeto está licenciado sob a **MIT License**. Veja o arquivo [LICENSE](LICENSE). Copyright © 2026 Ronaldo Segundo Jr.
