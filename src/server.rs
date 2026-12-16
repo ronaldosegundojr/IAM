@@ -207,6 +207,29 @@ struct ChatReq {
     /// pastas da conversa: [principal, extras...]
     #[serde(default)]
     folders: Option<Vec<String>>,
+    /// Editar e reenviar: índice (0-based) entre as mensagens do usuário.
+    /// A mensagem e tudo depois dela são descartados antes de rodar o novo texto.
+    #[serde(default)]
+    edit_user: Option<usize>,
+}
+
+/// Descarta a mensagem do usuário indicada (ordinal) e tudo que veio depois.
+/// Devolve false se o ordinal não existe.
+pub(crate) fn truncate_for_user_edit(
+    messages: &mut Vec<crate::types::Message>,
+    ordinal: usize,
+) -> bool {
+    if let Some((idx, _)) = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| matches!(m.role, crate::types::Role::User))
+        .nth(ordinal)
+    {
+        messages.truncate(idx);
+        true
+    } else {
+        false
+    }
 }
 
 /// Aplica as pastas da conversa ([principal, extras...]); ignora as que não existem. Devolve as que faltam.
@@ -305,6 +328,16 @@ async fn chat(
             let n: Vec<String> = n.into_iter().filter(|i| crate::notebook::find(i).is_ok()).collect();
             session::save_notebooks(&sid, &n);
             *a.ctx.notebooks.lock().unwrap() = n;
+        }
+        if let Some(ord) = req.edit_user {
+            if !truncate_for_user_edit(&mut a.messages, ord) {
+                let _ = a.ctx.events.send(AgentEvent::Error {
+                    message: "não encontrei a mensagem que você quer editar; recarregue a conversa."
+                        .into(),
+                });
+                let _ = a.ctx.events.send(AgentEvent::Done);
+                return;
+            }
         }
         let outcome = a.run(&req.message).await;
         match &outcome {

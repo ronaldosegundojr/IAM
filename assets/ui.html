@@ -136,6 +136,9 @@ header.top{display:flex;align-items:center;gap:10px;padding:12px 20px;border-bot
 #log{flex:1;overflow:auto;padding:28px 0 18px;scroll-behavior:smooth}
 .msg{max-width:860px;margin:0 auto 18px;padding:0 24px;display:flex;gap:12px}
 .msg.user{justify-content:flex-end}
+.editmsg{display:inline-flex;align-items:center;justify-content:center;border:0;background:none;color:var(--dim);cursor:pointer;padding:2px;margin-left:6px;border-radius:6px;opacity:.55;vertical-align:middle}
+.editmsg:hover{opacity:1;color:var(--text);background:var(--surface-2)}
+.editbanner{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;margin-bottom:6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);font-size:12px;color:var(--muted)}
 .av{display:none;width:32px;height:32px;border-radius:8px;flex:none;display:grid;place-items:center;background:var(--grad);margin-top:2px}
 .msg .av.pet{background:none;width:66px;height:auto;min-height:34px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;border-radius:0}
 .msg .av.pet[data-pet="baleia"]{width:96px}.msg .av.pet[data-pet="raposa"]{width:86px}.msg .av.pet[data-pet="robo"]{width:74px}
@@ -434,6 +437,7 @@ input[type=range]{accent-color:var(--acc);width:220px}
           <div class="slash" id="slash"></div>
           <div class="atts" id="atts"></div>
           <div class="nbchips" id="nbchips"></div>
+          <div class="editbanner" id="editBanner" style="display:none"><span>Editando mensagem — as respostas seguintes serão removidas ao reenviar.</span><button class="btn sm" type="button" onclick="endEdit(true)">Cancelar</button></div>
           <textarea id="input" rows="1"></textarea>
           <div class="bar">
             <button class="btn icon ghost" id="attach" title="Anexar imagens ou documentos (PDF, Word, planilhas, texto…)"><svg class="i"><use href="#i-clip"/></svg></button>
@@ -508,7 +512,7 @@ const j=async(u,o)=>{const r=await fetch(u,o);if(!r.ok)throw new Error('HTTP '+r
 const post=(u,b)=>j(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
 function toast(msg,kind='ok',ms=4200){const d=document.createElement('div');d.className='toast '+kind;d.innerHTML=ic(kind==='err'?'alert':kind==='ok'?'check':'spark')+`<div>${esc(msg)}</div>`;$('#toasts').appendChild(d);setTimeout(()=>d.remove(),ms)}
 function newId(){return Math.random().toString(36).slice(2,14)}
-const S={session:localStorage.getItem('iam.session')||newId(),view:'chat',chatTitle:'',runSession:null,stopping:false,busy:false,cfg:null,res:null,models:[],model:localStorage.getItem('iam.model')||'',mode:localStorage.getItem('iam.mode')||'',status:null,atts:[],local:[],lastTps:null,pet:localStorage.getItem('iam.pet')||'gato',scene:localStorage.getItem('iam.scene')||'matrix'};
+const S={session:localStorage.getItem('iam.session')||newId(),view:'chat',chatTitle:'',runSession:null,stopping:false,busy:false,cfg:null,res:null,models:[],model:localStorage.getItem('iam.model')||'',mode:localStorage.getItem('iam.mode')||'',status:null,atts:[],local:[],lastTps:null,userCount:0,editing:null,userNavigated:false,pet:localStorage.getItem('iam.pet')||'gato',scene:localStorage.getItem('iam.scene')||'matrix'};
 /* nome da conversa aberta: aparece na barra das outras telas e no título da aba */
 function shortTitle(s){s=String(s||'').replace(/\s+/g,' ').trim();return s.length>70?s.slice(0,70)+'…':s}
 function setChatTitle(s){S.chatTitle=shortTitle(s);document.title=S.chatTitle?S.chatTitle+' · IAM':'IAM';renderBackBar()}
@@ -694,22 +698,28 @@ $('#sessions').onclick=async e=>{const it=e.target.closest('.sess');if(!it)retur
   if(id===S.session){goChat();$('#side').classList.remove('open');return}
   /* trocar de conversa durante uma resposta misturaria os eventos da resposta atual na conversa nova */
   if(S.busy){toast('Há uma resposta em andamento nesta conversa. Pare-a (Parar/Esc) para abrir outra.','info',5000);return}
-  S.session=id;saveSessionId(id);await openSession(id);loadSessions();ctxRefresh();renderVisBtn();setMode(modeFor(id),true);$('#side').classList.remove('open')};
+  S.session=id;S.userNavigated=true;saveSessionId(id);await openSession(id);loadSessions();ctxRefresh();renderVisBtn();setMode(modeFor(id),true);$('#side').classList.remove('open')};
 async function openSession(id){const log=$('#log');log.innerHTML='';S.folders=null;renderFldBtn();const s=await j('/api/session/'+id);setChatTitle(s.title||'');S.notebooks=s.notebooks||[];renderNbChips();loadFolders();
-  for(const m of s.messages){if(m.role==='user'){const txt=stripNb((m.content||'').split('\n\n[Imagem')[0]);addUser(txt)}
+  let ui=0;for(const m of s.messages){if(m.role==='user'){const txt=stripNb((m.content||'').split('\n\n[Imagem')[0]);addUser(txt,[],ui++)}
     else if(m.role==='assistant'){const prev=$('#log').lastElementChild;const b=(prev&&prev.classList.contains('msg')&&!prev.classList.contains('user')&&prev.querySelector('.body')._act&&!prev.querySelector('.body')._act._closed)?prev.querySelector('.body'):addAsst();S.cur=b;
       for(const c of (m.tool_calls||[])){const card=toolCard(c.id,c.function.name,c.function.arguments,'main');S.histTools=S.histTools||{};S.histTools[c.id]=card}
       if(m.content){actClose(b);b.appendChild(md(m.content));b.insertAdjacentHTML('beforeend',previews(m.content))}}
     else if(m.role==='tool'){const card=S.histTools?.[m.tool_call_id];if(card){finishTool(card,{output:m.content||'',is_error:false,ms:0})}}}
+  S.userCount=ui;S.editing=null;const eb=$('#editBanner');if(eb)eb.style.display='none';
   $$('#log .body').forEach(b=>actClose(b));$$('#log .act .at').forEach(x=>x.textContent='');S.cur=null;
   if(!s.messages.length)renderHero();log.scrollTop=log.scrollHeight}
 function newChat(){if(S.busy){toast('Há uma resposta em andamento. Pare-a (Parar/Esc) antes de começar outra conversa.','info',5000);return}
-  S.session=newId();saveSessionId(S.session);S.notebooks=[];S.folders=null;renderFldBtn();setChatTitle('');renderNbChips();loadFolders();renderHero();loadSessions();showView('chat');$('#input').focus();ctxRefresh();renderVisBtn();setMode(modeFor(S.session),true)}
+  S.session=newId();S.userNavigated=true;saveSessionId(S.session);S.userCount=0;S.editing=null;const eb=$('#editBanner');if(eb)eb.style.display='none';S.notebooks=[];S.folders=null;renderFldBtn();setChatTitle('');renderNbChips();loadFolders();renderHero();loadSessions();showView('chat');$('#input').focus();ctxRefresh();renderVisBtn();setMode(modeFor(S.session),true)}
 $('#newChat').onclick=newChat;
 
 /* ===================== mensagens ===================== */
-function addUser(text,imgs=[]){$('.hero')?.remove();stopHeroScene();const d=document.createElement('div');d.className='msg user';
-  d.innerHTML=`<div class="bubble">${esc(text)}${imgs.map(p=>`<div class="preview"><img src="/api/file?path=${encodeURIComponent(p)}"></div>`).join('')}</div>`;$('#log').appendChild(d);return d}
+function addUser(text,imgs=[],ordinal){$('.hero')?.remove();stopHeroScene();const d=document.createElement('div');d.className='msg user';const canEdit=Number.isInteger(ordinal);d.dataset.uidx=canEdit?String(ordinal):'';d.dataset.text=text;
+  d.innerHTML=`<div class="bubble">${esc(text)}${imgs.map(p=>`<div class="preview"><img src="/api/file?path=${encodeURIComponent(p)}"></div>`).join('')}${canEdit?`<button class="editmsg" type="button" title="Editar e reenviar esta mensagem" aria-label="Editar e reenviar" onclick="startEdit(${ordinal})">${ic('edit','width:12px;height:12px')}</button>`:''}</div>`;$('#log').appendChild(d);return d}
+function startEdit(ordinal){if(S.busy){toast('Espere a resposta terminar (ou pare-a) antes de editar.','info',5000);return}
+  const d=$(`#log .msg.user[data-uidx="${ordinal}"]`);if(!d)return;const txt=d.dataset.text||'';S.editing={ordinal};
+  const inp=$('#input');inp.value=txt;autosize();$('#editBanner').style.display='flex';showView('chat');setTimeout(()=>{inp.focus();inp.scrollIntoView({block:'nearest'});try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch(e){}},40);
+  toast('Editando mensagem: ao reenviar, as respostas seguintes serão removidas.','info',5000)}
+function endEdit(clear){S.editing=null;const b=$('#editBanner');if(b)b.style.display='none';if(clear){const inp=$('#input');if(inp){inp.value='';autosize()}}}
 function addAsst(){$('.hero')?.remove();stopHeroScene();$$('#log .av.pet:not(.old)').forEach(a=>{petStop(a);a.classList.add('old');a.querySelector('small').textContent=''});
   const key=PETS[S.pet]?S.pet:'gato';const d=document.createElement('div');d.className='msg';d.innerHTML=`<div class="av pet" data-pet="${key}"><pre></pre><small></small></div><div class="body"></div>`;$('#log').appendChild(d);
   const b=d.querySelector('.body');b._pet={el:d.querySelector('.av'),state:'',f:0,pet:key};petSet(b,'idle');return b}
@@ -926,6 +936,8 @@ function ring(p){const r=7,c=2*Math.PI*r;return `<svg class="ring" viewBox="0 0 
 
 /* ===================== envio ===================== */
 async function send(){if(S.busy)return;const inp=$('#input');let text=inp.value.trim();const imgs=S.atts.slice();if(!text&&!imgs.length)return;
+  const editOrdinal=S.editing?S.editing.ordinal:null;
+  if(editOrdinal!==null&&text.startsWith('/')){toast('Não dá para editar uma mensagem com um comando /; cancele a edição ou use outro texto.','info',5000);return}
   inp.value='';autosize();S.atts=[];renderAtts();$('#slash').classList.remove('on');
   const shown=text;if(imgs.length)text+=(text?'\n\n':'')+imgs.map(p=>'"'+p+'"').join(' ');
   {const m=text.match(/^\/(pasta\+?|pastas|folder\+?|folders)(?:\s+(.+))?$/i);if(m&&!imgs.length){const c=m[1].toLowerCase(),arg=(m[2]||'').trim().replace(/^"|"$/g,'');
@@ -935,13 +947,16 @@ async function send(){if(S.busy)return;const inp=$('#input');let text=inp.value.
     if(c==='clear'||c==='limpar')await ctxAction('clear');else if(c.startsWith('compact'))await ctxAction('compact');
     else if(m[2]){const n=parseInt(m[2].toLowerCase().replace('k','000'));if(n)await ctxAction('set',n)}else{await ctxRefresh();$('#ctxPop').classList.add('on')}
     return}}
-  addUser(shown,imgs);if(text.startsWith('/')){try{text=(await post('/api/command',{text})).text}catch(e){}}
+  let ordinal;
+  if(editOrdinal!==null){const target=$(`#log .msg.user[data-uidx="${editOrdinal}"]`);if(target){let n=target;while(n){const nx=n.nextElementSibling;n.remove();n=nx}}S.userCount=editOrdinal;ordinal=editOrdinal;endEdit(false)}
+  else{ordinal=S.userCount||0;S.userCount=ordinal+1}
+  addUser(shown,imgs,ordinal);if(text.startsWith('/')){try{text=(await post('/api/command',{text})).text}catch(e){}}
   saveSessionId(S.session);
   if(!S.chatTitle)setChatTitle(shown);
   S.busy=true;S.stopping=false;S.runSession=S.session;setSend();const box=addAsst();S.cur=box;let cur=null,curText='',think=null,thinkT=0,tools={},gen=0,stopped=false;const usages=[],t0=Date.now();petSet(box,'prompt');
   const scroll=()=>{const l=$('#log');if(l.scrollHeight-l.scrollTop-l.clientHeight<260)l.scrollTop=l.scrollHeight};
   const fl=(S.folders&&S.folders.main&&S.folders._sid===S.session)?[S.folders.main,...(S.folders.extra||[])]:undefined;
-  let r;try{r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:S.session,message:text,model:S.model,mode:S.mode,prompt:$('#prompt').value,notebooks:S.notebooks||[],folders:fl,vision:visOn()})})}catch(e){box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(e.message)}</div>`);S.busy=false;S.stopping=false;S.runSession=null;setSend();return}
+  let r;try{r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:S.session,message:text,model:S.model,mode:S.mode,prompt:$('#prompt').value,notebooks:S.notebooks||[],folders:fl,vision:visOn(),edit_user:editOrdinal===null?undefined:editOrdinal})})}catch(e){box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(e.message)}</div>`);S.busy=false;S.stopping=false;S.runSession=null;setSend();return}
   const rd=r.body.getReader();const dec=new TextDecoder();let buf='';
   const handle=ev=>{switch(ev.type){
     case 'text':petSet(box,'write');if(!cur){actClose(box);cur=document.createElement('div');box.appendChild(cur);curText=''}curText+=ev.delta;cur.replaceChildren(md(curText));if(think&&!think.dataset.done){think.dataset.done=1;think.querySelector('.lbl2').textContent=`${t('thought')} ${Math.max(1,Math.round((Date.now()-thinkT)/1000))}s`}break;
@@ -1647,7 +1662,7 @@ function permRows(a){const K=[['edit','Editar arquivos da pasta','allow'],['exec
   try{S.res=await j('/api/resources')}catch(e){}
   await pollStatus();await loadModels();
   const ss=await loadSessions();
-  if(ss.length&&!ss.find(s=>s.id===S.session)){S.session=ss[0].id;saveSessionId(S.session)}
+  if(!S.userNavigated&&ss.length&&!ss.find(s=>s.id===S.session)){S.session=ss[0].id;saveSessionId(S.session)}
   await openSession(S.session); loadFolders(); inp.focus()})();
 </script>
 </body>

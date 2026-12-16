@@ -460,3 +460,28 @@ free_vram_on_switch = true
         assert!(prompts.contains(&"uncensored.md"));
     }
 }
+
+#[cfg(test)]
+mod edicao_de_mensagem {
+    use crate::types::Message;
+
+    #[test]
+    fn editar_descarta_a_mensagem_e_o_que_veio_depois() {
+        let mut msgs = vec![
+            Message::user("primeira"),
+            Message::assistant("resposta 1", None),
+            Message::user("segunda"),
+            Message::assistant("resposta 2", None),
+            Message::user("terceira"),
+        ];
+        // Editar a segunda mensagem do usuário: sobra só a primeira + resposta 1.
+        assert!(crate::server::truncate_for_user_edit(&mut msgs, 1));
+        assert_eq!(msgs.len(), 2);
+        assert_eq!(msgs[0].role, crate::types::Role::User);
+        // Editar a primeira: esvazia o histórico antes do novo envio.
+        assert!(crate::server::truncate_for_user_edit(&mut msgs, 0));
+        assert!(msgs.is_empty());
+        // Ordinal inexistente não altera nada.
+        assert!(!crate::server::truncate_for_user_edit(&mut msgs, 0));
+    }
+}

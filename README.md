@@ -406,6 +406,20 @@ stop_command = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "H:\Gaus
 
 **Ligar/desligar:** desligar o toggle tira o provider do roteador do IAM e esconde o modelo; o servidor `invram-run` continua rodando (como o LM Studio/Ollama). Para liberar VRAM quando o modelo estiver ocioso, use `--park ram` (o lançador já usa), o botão **Colocar em park** em Ajustes › Gauss8D ou `POST http://127.0.0.1:8088/v1/invram/park`.
 
+### Chamadas de ferramentas no Gauss8D
+
+Com o perfil de ferramentas **full** (~33 esquemas), o Qwen4 base rodando no `invram-run 0.2.4` costuma **descrever o plano no raciocínio e encerrar sem emitir a chamada** (`finish=stop`, `tool_calls=[]`). Não é o IAM que descarta a ação: o modelo não chegou a pedir a ferramenta. Por isso o IAM usa **`tool_profile = "core"` por padrão para o provider `gauss8d`** (e o perfil core inclui `create_xlsx` e `preview_document`, além de `list_dir`, `read_file`, `write_file`, `bash`, `skill`, `glob`, `grep` etc.). Com core, chamadas simples como `list_dir`, `glob` e `bash` funcionam e o agente continua o laço; foi assim que ele passou a listar arquivos e encadear ferramentas nesta máquina.
+
+Ainda há limite: ferramentas de escritório com esquema grande, como `create_xlsx`, continuam falhando de forma intermitente no Gauss8D 0.2.4 — o modelo planeja a chamada e para, e o IAM mostra o aviso "A ferramenta create_xlsx não foi usada". Para tarefas agenticas de planilha/Word/PPT, prefira o **Cloudroom** (Modo Uncensored) ou outro modelo com tool calling estável; o Gauss8D segue ótimo para leitura/contexto longo, análise e respostas em JSON (como no CurriculX). Desligar o raciocínio (`enable_thinking=false`) piora: no 0.2.4 o Qwen4 com ferramentas gera saída sem sentido. O formato `tool_format = "xml"` também não resolveu; mantenha `native`.
+
+Se quiser testar o perfil completo mesmo assim, use um preset; para voltar ao recomendado, remova-o:
+
+```toml
+[[model_presets]]
+match = "*zero-engram*"
+tool_profile = "full"
+```
+
 ### Penalidade de presença e loops
 
 - O IAM envia `presence_penalty = 1.0` por requisição para o Gauss8D (inclusive na compactação de contexto), reduzindo repetições e loops.
@@ -496,6 +510,7 @@ A interface fica em `http://127.0.0.1:7421` (ou no endereço definido com `--add
 </p>
 
 - **Chat:** seletor de modelo com status (carregado, carregando com %, erro), pré-prompt, modo de permissão, ferramentas em cartões com tempo de execução, raciocínio recolhível, código com destaque e botão de copiar, menu `/` com comandos e skills, anexos, colar e arrastar imagens, medidor de contexto e tokens/s.
+- **Editar e reenviar:** cada mensagem do usuário tem um lápis; ele carrega o texto no compositor para você corrigir/acrescentar dados (e anexar novos arquivos). Ao reenviar, o IAM **descarta a mensagem original e todas as respostas seguintes** e roda o novo texto como se fosse aquele turno; a edição cancela com **Cancelar**. É útil para trocar uma senha, corrigir um caminho ou complementar um pedido sem começar outra conversa.
 - **Parar:** botão de parar (ou `Esc`) interrompe a resposta na hora, inclusive no meio de uma ferramenta.
 - **Modelos:** RAM/VRAM, GGUFs do PC com estimativa de memória, carregamento com progresso e etapa atual, modelos carregados, provedores, busca e download no Hugging Face e papéis (visão, rápido, subagentes).
 - **Notebooks:** criar notebooks, arrastar arquivos e pastas, colar texto, ligar/desligar fontes, testar a busca e gerar guia.

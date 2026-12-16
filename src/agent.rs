@@ -511,6 +511,12 @@ impl Agent {
             .preset_for(&self.model_id())
             .tool_profile
             .unwrap_or_else(|| self.ctx.cfg.tool_profile.clone());
+        // O Qwen4 base via invram-run costuma planejar em vez de chamar ferramentas
+        // quando recebe o conjunto completo (~33 schemas). O perfil core (com as
+        // ferramentas de planilha) é o padrão confiável para o Gauss8D.
+        if p == "auto" && self.provider_name() == "gauss8d" {
+            return "core".into();
+        }
         match p.as_str() {
             "core" | "full" => p,
             _ => {
@@ -553,6 +559,8 @@ impl Agent {
                 "folders",
                 "memory",
                 "chat_search",
+                "create_xlsx",
+                "preview_document",
             ];
             v.retain(|s| CORE.contains(&s.name.as_str()));
             for s in v.iter_mut() {
