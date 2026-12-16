@@ -1,0 +1,650 @@
+# IAM
+
+**Harness local de agentes de IA — LLMs locais e pagos, skills, MCP, RAG e interface web.**
+
+[![Build](https://github.com/ronaldosegundojr/IAM/actions/workflows/build.yml/badge.svg)](https://github.com/ronaldosegundojr/IAM/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Platforms](https://img.shields.io/badge/Windows%20%7C%20Linux-4B5563?logo=windows&logoColor=white)](#instalacao)
+
+O **IAM** é um harness em Rust para conversar e trabalhar com agentes de IA usando **LLMs locais** (LM Studio, Ollama, llama.cpp e arquivos GGUF) e, quando você quiser, **modelos pagos** (Claude, ChatGPT, Gemini, DeepSeek, Kimi, OpenRouter, Groq, Mistral e xAI).
+
+Ele usa o mesmo formato de skills, agentes, comandos, plugins e MCP do Claude Code — então arquivos de `~/.claude` também funcionam aqui — e traz chat no terminal, interface web, ferramentas reais (arquivos, terminal, web, navegador, GitHub, SQL e documentos), notebooks com RAG, memória e subagentes.
+
+> **Status:** versão `0.1.0`, em desenvolvimento ativo. A interface e as APIs internas ainda podem mudar.
+
+<p align="center">
+  <img src="docs/screenshots/web-chat.png" alt="Tela inicial da interface web do IAM, com o olho em braille, sugestões de tarefas e o monitor de RAM/VRAM" width="960">
+</p>
+
+## Conteúdo
+
+- [Visão geral](#visao-geral)
+- [Arquitetura](#arquitetura)
+- [Instalação](#instalacao)
+- [Primeiros passos](#primeiros-passos)
+- [Modelos e provedores](#modelos-e-provedores)
+- [Interface web](#interface-web)
+- [Agente, ferramentas e permissões](#agente-ferramentas-e-permissoes)
+- [Documentos, planilhas e diagramas](#documentos-planilhas-e-diagramas)
+- [Skills, agentes, comandos e plugins](#extensibilidade)
+- [Conectores MCP](#conectores-mcp)
+- [Notebooks (RAG) e memória](#rag-e-memoria)
+- [Configuração e pastas](#configuracao)
+- [Logs e diagnóstico](#logs-e-diagnostico)
+- [Segurança e privacidade](#seguranca-e-privacidade)
+- [Desenvolvimento](#desenvolvimento)
+- [Limitações conhecidas](#limitacoes)
+- [Licença e créditos](#licenca)
+
+<a id="visao-geral"></a>
+## Visão geral
+
+O IAM foi feito para quem quer um agente de IA **na própria máquina**, com controle sobre o modelo, as ferramentas e os dados. Em vez de ser só um chat, ele executa tarefas: lê e edita arquivos, roda comandos, pesquisa na web, navega, consulta bancos, gera planilhas, apresentações, documentos, PDFs e diagramas, e revisa o resultado visualmente.
+
+**Destaques**
+
+- **Local por padrão.** Histórico, memória, notebooks, logs e configuração ficam em `~/.iam`. Você pode usar modelos locais ou conectar provedores pagos apenas quando fizer sentido.
+- **Vários modelos.** GGUF pelo `llama-server`, LM Studio, Ollama, modelos de outras máquinas via IAM Link/LM Link e APIs pagas, com presets, papéis (visão, rápido, subagente), draft models e carregamento automático.
+- **Agente com ferramentas de verdade.** Arquivos, terminal, web, navegador, desktop, GitHub, SQL, documentos, OCR, visão e geração de imagens de prévia.
+- **Extensível no formato Claude Code.** Skills, agentes, comandos, plugins, MCP, `IAM.md`/`CLAUDE.md`/`AGENTS.md` e prompts de sistema.
+- **RAG e memória.** Notebooks com busca híbrida, citações e OCR; memória global e por projeto; busca em conversas salvas.
+- **Interface web local e chat no terminal.** Streaming, blocos de raciocínio, cartões de ferramenta, aprovações, anexos, prévia de documentos e monitor de RAM/VRAM.
+- **Permissões explícitas.** O IAM classifica cada ação e pergunta antes de editar, executar, baixar ou remover, conforme o modo escolhido.
+
+Também fazem parte da experiência detalhes como os **bichinhos ASCII** (gato, baleia, raposa e robô), a cena inicial com o **olho em braille** ou a baleia, temas claro/escuro e tela de prévia de documentos.
+
+> O IAM é um projeto independente. “Claude” e “Claude Code” são marcas da Anthropic; o IAM apenas usa um formato de recursos compatível. Veja [Licença e créditos](#licenca).
+
+<a id="arquitetura"></a>
+## Arquitetura
+
+O IAM é um binário único em Rust. A interface web é servida pelo próprio binário a partir de `assets/ui.html`; o estado local fica em `~/.iam`. O loop do agente monta o contexto (instruções, skills, memória, trechos de RAG e ferramentas), chama o modelo, executa ferramentas com aprovação quando necessário e repete até concluir a tarefa.
+
+```mermaid
+flowchart LR
+    U[Usuário] --> CLI[Chat no terminal]
+    U --> WEB[Interface web]
+    CLI --> AG[Loop do agente]
+    WEB --> AG
+    AG <--> RES[Skills, agentes, comandos e plugins]
+    AG <--> TOOLS[Ferramentas internas]
+    AG <--> MCP[Servidores MCP e conectores]
+    AG <--> MODELS[LM Studio, Ollama, llama.cpp e APIs]
+    AG <--> STATE[(~/.iam: sessões, memória, notebooks, logs)]
+    TOOLS --> FILES[Arquivos, terminal, web, navegador, GitHub, SQL]
+    TOOLS --> DOCS[Planilhas, apresentações, Word, PDFs e diagramas]
+```
+
+- **CLI e web** compartilham o mesmo núcleo de agente, ferramentas, permissões e recursos.
+- **Provedores** conversam em formatos OpenAI-compatible, com suporte nativo à API da Anthropic e ao formato de ferramentas do llama.cpp.
+- **Recursos** são carregados de `~/.iam`, `~/.claude`, `./.claude` e `./.iam`; plugins e MCP seguem o ecossistema Claude Code.
+- **Estado local** inclui `config.toml`, `sessions`, `logs`, `memory.md`, `notebooks`, `browser-profile`, `skills`, `agents`, `commands`, `plugins` e `mcp.json`.
+
+<a id="instalacao"></a>
+## Instalação
+
+### Requisitos
+
+- **Windows 10/11** ou **Linux** (o CI compila e testa em Windows e Ubuntu 22.04).
+- **Rust stable** e ferramentas de compilação C++:
+  - Windows: Visual Studio Build Tools com a carga “Desenvolvimento para desktop com C++”.
+  - Linux: `build-essential` e `pkg-config`.
+- **Opcionais**, para recursos específicos:
+  - Python 3.10+ com `python-pptx`, `python-docx`, `openpyxl` e `Pillow` para geração de documentos;
+  - LibreOffice para pré-visualizar PPTX/DOCX/XLSX/PDF;
+  - Chrome ou Edge para navegador e exportação de diagramas em PNG/PDF;
+  - Tesseract e PDFium para OCR de PDFs escaneados;
+  - Node.js/npm, Git e `uv` para algumas skills e servidores MCP;
+  - `llama-server` para rodar arquivos GGUF diretamente.
+
+O comando `iam doctor` mostra o que já está disponível e o que falta; o agente também pode instalar dependências com sua confirmação (`check_environment` / `install_dependency`).
+
+### Windows
+
+```powershell
+git clone https://github.com/ronaldosegundojr/IAM.git
+cd IAM
+powershell -ExecutionPolicy Bypass -File .\scripts\instalar.ps1
+```
+
+O instalador compila em modo release, copia o `iam.exe` para `%USERPROFILE%\.iam\bin`, adiciona essa pasta ao `PATH`, registra as pastas padrão do LM Studio e do Ollama (se existirem) e chama `iam init`. Se Rust ou as Build Tools não estiverem presentes, ele oferece instalar pelo `winget`. Também oferece baixar o `llama-server`, o PDFium e o Tesseract.
+
+### Linux
+
+```bash
+git clone https://github.com/ronaldosegundojr/IAM.git
+cd IAM
+bash scripts/instalar.sh
+```
+
+O script compila, instala em `~/.iam/bin`, adiciona ao `~/.bashrc`, executa `iam init` e oferece baixar o `llama-server`, o PDFium e o Tesseract. O script foi pensado para Ubuntu/Debian; em outras distribuições, instale antes as ferramentas de compilação e os pacotes equivalentes.
+
+### Manual
+
+```bash
+cargo build --release
+
+# Linux
+mkdir -p ~/.iam/bin
+cp target/release/iam ~/.iam/bin/iam
+~/.iam/bin/iam init
+
+# Windows (PowerShell)
+New-Item -ItemType Directory -Force "$env:USERPROFILE\.iam\bin" | Out-Null
+Copy-Item .\target\release\iam.exe "$env:USERPROFILE\.iam\bin\iam.exe" -Force
+& "$env:USERPROFILE\.iam\bin\iam.exe" init
+```
+
+Adicione `~/.iam/bin` ao `PATH` (ou `%USERPROFILE%\.iam\bin` no Windows) para usar `iam` de qualquer terminal.
+
+### Binários e releases
+
+O workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) roda `cargo test --locked`, compila para Windows e Ubuntu e publica os artefatos `iam-windows-x64.exe` e `iam-linux-x64` na aba **Actions**. Uma tag `v*` também cria uma release com esses arquivos.
+
+### Primeira execução
+
+```bash
+iam doctor
+iam --help
+```
+
+`iam init` cria/garante a pasta `~/.iam` com configuração, skills, agentes, comandos, pré-prompts, plugin de exemplo e conectores MCP desativados. O IAM não baixa modelos automaticamente: aponte para um servidor local ou carregue um GGUF.
+
+<a id="primeiros-passos"></a>
+## Primeiros passos
+
+1. **Descubra seus modelos:**
+
+   ```bash
+   iam models
+   ```
+
+   Com o LM Studio aberto, os modelos aparecem pelo provedor `lmstudio`. Com o Ollama rodando, use `ollama::<modelo>`. Arquivos GGUF podem ser carregados pelo próprio IAM, que sobe o `llama-server` quando necessário.
+
+2. **Carregue um modelo local:**
+
+   ```bash
+   iam models load gguf:<nome-ou-trecho-do-arquivo> --ctx 32768
+   ```
+
+3. **Converse:**
+
+   ```bash
+   iam
+   # ou uma execução única
+   iam run "Resuma a arquitetura deste repositório"
+   ```
+
+4. **Abra a interface web:**
+
+   ```bash
+   iam serve --open
+   ```
+
+   Por padrão ela fica em `http://127.0.0.1:7421`. A interface é local e não tem autenticação: não a exponha diretamente à internet.
+
+5. **Use um modelo pago, se quiser:**
+
+   ```powershell
+   # PowerShell
+   $env:ANTHROPIC_API_KEY = "..."
+   iam -m anthropic::claude-…
+   ```
+
+   ```bash
+   # bash
+   export ANTHROPIC_API_KEY="..."
+   iam -m anthropic::claude-…
+   ```
+
+   As chaves ficam apenas no ambiente; nunca são gravadas no repositório.
+
+<a id="modelos-e-provedores"></a>
+## Modelos e provedores
+
+| Onde | Exemplo | Observação |
+|---|---|---|
+| LM Studio | `-m lmstudio::qwen/qwen3-coder-30b` | Servidor local em `http://localhost:1234`; também enxerga modelos compartilhados pelo LM Link. |
+| Ollama | `-m ollama::qwen3.6` | Servidor local em `http://127.0.0.1:11434`. |
+| GGUF no disco | `-m gguf:Qwen3.6-35B-A3B-Q4_K_M` | O IAM sobe e gerencia um `llama-server` por modelo. |
+| Outra máquina (IAM Link) | `-m qwen3-coder-30b@desktop` | A inferência roda na máquina remota; as ferramentas ficam na sua. |
+| APIs pagas | `-m anthropic::claude-…`, `openai::…`, `gemini::…`, `deepseek::deepseek-chat`, `kimi::…` | Ativadas quando a variável de ambiente da chave existe. |
+
+Variáveis de ambiente para provedores pagos: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `MOONSHOT_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `MISTRAL_API_KEY` e `XAI_API_KEY`. O Claude usa a API nativa da Anthropic; os demais usam o formato OpenAI.
+
+### Comandos de modelos
+
+```bash
+iam models                              # provedores, GGUFs, dispositivos do Link
+iam models ps                           # o que está carregado + RAM/VRAM
+iam models load gguf:<modelo> --ctx 32768
+iam models unload all
+iam models search qwen3 coder           # busca GGUF no Hugging Face
+iam models files <usuario>/<repo>
+iam models download <usuario>/<repo> -q Q4_K_M --mmproj
+iam models estimate gguf:<modelo> --ctx 65536
+iam gguf scan                           # metadados do cabeçalho GGUF
+iam gguf add-dir <pasta>                # registra uma pasta de modelos
+iam system                              # CPU, RAM e VRAM
+```
+
+### Papéis e visão
+
+O IAM pode usar modelos diferentes para funções diferentes:
+
+```bash
+iam models role vision gguf:<modelo-de-visao>
+iam models role fast   gguf:<modelo-pequeno>
+iam models role subagent ollama::<modelo>
+```
+
+Quando uma mensagem cita uma imagem (anexo, caminho ou print do navegador), o IAM carrega o modelo de visão, descreve a imagem e entrega o texto ao modelo principal. A ferramenta `vision` permite perguntas específicas sobre uma imagem. O `mmproj` que estiver na mesma pasta do GGUF é carregado automaticamente; a visão pode ser desligada por modelo (`vision = false`), em Ajustes ou com `/vision off`.
+
+### Presets, contexto e draft models
+
+```bash
+iam models preset "*qwen*" context_length=32768 temperature=0.6 tool_profile="full"
+iam models preset "*qwen*" draft_model=gguf:<modelo-rascunho> draft_max=16
+```
+
+Presets casam por glob com o nome do modelo e gravam opções como `context_length`, `server_args`, `tool_profile` (`auto`, `core` ou `full`), temperatura, top-k/p, min-p, penalidades, `max_tokens`, `seed`, camadas na GPU, Flash Attention, threads, `max_loaded`, `system_prompt`, `tool_format` (`native` ou `xml`) e `extra_body`. Um draft model (decodificação especulativa) pode ser usado no LM Studio e no `llama-server`; os tokens aceitos aparecem na barra de status e nos logs.
+
+- Em contextos menores que 16k, o IAM usa o perfil **core**: menos ferramentas, descrições curtas e lista de skills só com nomes. Para forçar, use `tool_profile = "core"` ou `"full"`.
+- Com `roles.vision` definido, o modelo principal não carrega o próprio `mmproj`.
+- Opções longas desconhecidas do `llama-server` instalado são ignoradas e anotadas no log.
+
+### Contexto: tamanho, uso e limpeza
+
+- `/context` mostra o que está usando a janela (instruções, ferramentas, histórico, reserva de resposta).
+- `/context 65536` (ou `/context 64k`) grava a nova janela no preset e recarrega o modelo no próximo envio.
+- `/compact` resume o histórico; `/clear` apaga a conversa.
+- A compactação automática ocorre ao passar de `compact_at` (padrão `0.7` = 70% da janela) e preserva o pedido original e as mensagens recentes.
+- Saídas de ferramentas são cortadas pelo início e pelo fim para caber no espaço disponível; antes de cada envio, o IAM compacta e encurta o contexto em vez de estourar a janela.
+- Para tarefas longas, grave estado em arquivos, use `todo_write` e prefira anexar documentos extensos como notebooks (RAG).
+
+### GPU, RAM e carregamento
+
+Na aba **Modelos**, cada GGUF tem um painel de carregamento: automático (o `llama-server` decide pela VRAM livre), tudo na GPU, só RAM ou personalizado, com número de camadas na GPU e, em modelos MoE, quantas camadas mantêm os experts na RAM. A escolha fica no preset do modelo. Também é possível definir no chat:
+
+```bash
+iam models load gguf:<modelo> --gpu 30 --cpu-moe 12
+iam models load gguf:<modelo> --gpu auto
+iam models load gguf:<modelo> --gpu cpu
+iam models load gguf:<modelo> --vision off
+```
+
+`models.max_loaded` (padrão 2) limita quantos modelos ficam residentes; quando falta memória, o menos usado é descarregado. Com `models.gpu_layers = -1` (padrão), o `llama-server` decide quantas camadas cabem via `--fit`. Modelos em disco lento podem usar `[models] load_mode = "none"` para leitura sequencial sem mmap.
+
+### IAM Link e LM Link
+
+- **LM Link (LM Studio):** modelos de outras máquinas ligadas pelo LM Link aparecem no `localhost:1234`; o provedor `lmstudio` já os enxerga. `iam link lms enable|status|set-preferred-device …` repassa comandos para o `lms link`.
+- **IAM Link:** compartilha todos os modelos de uma máquina (LM Studio, Ollama, GGUF) com outras, protegido por token. Foi pensado para rodar sobre uma tailnet Tailscale/Headscale.
+
+```bash
+# na máquina com GPU
+iam link serve                    # gera token e escuta em 0.0.0.0:7420
+# na outra máquina
+iam link add desktop http://desktop.sua-tailnet:7420 --token iam_xxx
+iam link prefer desktop
+iam -m qwen3-coder-30b@desktop
+iam link status
+```
+
+As ferramentas (arquivos, terminal, navegador) rodam na máquina onde você está; só a inferência vai para a máquina remota.
+
+<a id="interface-web"></a>
+## Interface web
+
+```bash
+iam serve --open
+```
+
+A interface fica em `http://127.0.0.1:7421` (ou no endereço definido com `--addr`). Ela abre na hora; os servidores MCP se conectam em segundo plano.
+
+<p align="center">
+  <img src="docs/screenshots/olho.gif" alt="Cena inicial do IAM com o olho em braille que pisca" width="380">
+</p>
+
+- **Chat:** seletor de modelo com status (carregado, carregando com %, erro), pré-prompt, modo de permissão, ferramentas em cartões com tempo de execução, raciocínio recolhível, código com destaque e botão de copiar, menu `/` com comandos e skills, anexos, colar e arrastar imagens, medidor de contexto e tokens/s.
+- **Parar:** botão de parar (ou `Esc`) interrompe a resposta na hora, inclusive no meio de uma ferramenta.
+- **Modelos:** RAM/VRAM, GGUFs do PC com estimativa de memória, carregamento com progresso e etapa atual, modelos carregados, provedores, busca e download no Hugging Face e papéis (visão, rápido, subagentes).
+- **Notebooks:** criar notebooks, arrastar arquivos e pastas, colar texto, ligar/desligar fontes, testar a busca e gerar guia.
+- **Biblioteca:** skills, agentes, comandos, pré-prompts e plugins carregados.
+- **Conectores:** servidores MCP instalados e catálogo com login OAuth; erros vêm com explicação do que fazer.
+- **Ajustes:** tema, cor de destaque, fonte, idioma (pt-BR, en, es), exibição, pré-prompt, permissões, papéis, temperatura, contexto e pastas de trabalho.
+- **Cenas e mascotes ASCII:** a tela inicial tem o olho em braille que pisca e a baleia que solta jatos; o mascote do chat pode ser gato, baleia, raposa ou robô e reage ao que o IAM está fazendo. A cena escolhida fica no navegador.
+- **Prévia de documentos:** PPTX, DOCX, XLSX e PDF gerados abrem num painel lateral com miniaturas, navegação por teclado, visualização ampliada e botão de baixar. A prévia usa o LibreOffice.
+
+O tema e a cor de destaque são configuráveis; a imagem acima mostra o tema escuro com destaque âmbar. A interface é feita para uso local: não há login nem autenticação de usuário.
+
+### Comandos no chat do terminal
+
+`/help`, `/model`, `/models`, `/mode`, `/prompt`, `/prompts`, `/system`, `/context`, `/ps`, `/load`, `/unload`, `/search`, `/download`, `/logs`, `/clear`, `/compact`, `/resume`, `/skills`, `/agents`, `/tools`, `/mcp`, `/plugins`, `/todos`, `/pasta`, `/pasta+`, `/pastas`, `/notebook`, `/vision`, `/<comando-personalizado>` e `/<skill>`. `Ctrl+C` interrompe a resposta atual.
+
+<a id="agente-ferramentas-e-permissoes"></a>
+## Agente, ferramentas e permissões
+
+O agente trabalha com ferramentas reais. As principais estão agrupadas abaixo; a lista exata aparece em `/tools` ou no painel de ferramentas.
+
+| Área | Ferramentas | O que fazem |
+|---|---|---|
+| Arquivos e busca | `read_file`, `write_file`, `edit_file`, `list_dir`, `make_dir`, `glob`, `grep`, `find_files`, `folders` | Leem, editam e criam arquivos (inclusive `.xlsx`/`.ods` na leitura), buscam por nome e conteúdo e gerenciam pastas de trabalho. |
+| Terminal | `bash` | PowerShell no Windows, bash no Linux; processos em segundo plano. |
+| Web e navegador | `web_search`, `web_fetch`, `browser`, `desktop` | Buscam e leem páginas, baixam conteúdo, controlam Chrome/Edge e, no Windows, capturam tela, mouse, teclado e janelas. |
+| Documentos e dados | `create_xlsx`, `create_pptx`, `create_docx`, `create_pdf`, `create_diagram`, `preview_document`, `sql` | Geram planilhas, apresentações, documentos, PDFs e diagramas; renderizam prévias; consultam SQLite, MySQL/MariaDB e PostgreSQL. |
+| Engenharia | `github`, `task`, `check_environment`, `install_dependency` | Repositórios, issues, PRs e arquivos no GitHub; subagentes; diagnóstico e instalação de dependências do sistema. |
+| Modelos e visão | `models`, `vision` | Listam, baixam, carregam e descarregam modelos; analisam imagens com o modelo de visão. |
+| Agente e memória | `skill`, `todo_write`, `ask_user`, `memory`, `chat_search` | Carregam skills, lista de tarefas, perguntas ao usuário, memória global/projeto e busca em conversas salvas. |
+| MCP / conectores | `mcp__<servidor>__<ferramenta>` | Tudo o que os servidores MCP conectados expõem. |
+
+### Navegador: o próprio do IAM ou o seu
+
+- **Próprio** (`browser.mode = "proprio"`, padrão): o IAM abre o Chrome/Edge com o perfil `~/.iam/browser-profile`. Os logins feitos nele ficam salvos.
+- **Seu** (`"usuario"`): usa o Chrome/Edge que já está aberto, com seus logins. Uma vez só, abra `chrome://inspect/#remote-debugging` (Chrome 144+; no Edge, `edge://inspect/#remote-debugging`) e ative a depuração remota; na primeira conexão, permita o acesso. O IAM trabalha numa aba nova.
+- **Auto** (`"auto"`): usa o seu quando disponível e o próprio nos demais casos.
+- **Headless:** `browser.headless = true` abre o navegador próprio com `--headless=new`, mantendo o perfil e os logins.
+
+O modo padrão fica em **Ajustes › Agente**. O agente também pode escolher por chamada (`browser{mode:"usuario"}`) e ver a situação com `browser{action:"status"}`.
+
+### Web: buscar, ler e baixar
+
+- `web_search` descobre resultados (DuckDuckGo sem chave; SearXNG ou Brave podem ser configurados); `web_fetch` lê uma URL (HTML→texto, JSON ou texto).
+- Use `web_search`/`web_fetch` quando a resposta depender de dados externos ou atuais, o usuário pedir, houver URL/fato a conferir ou você não tiver certeza; cite as URLs e não invente o que não leu.
+- Prefira `github` para repositórios/issues/arquivos, `models` ou a API do Hugging Face para modelos e `curl -L` no `bash` para baixar arquivos.
+- Use `browser` próprio (de preferência headless) quando a página exigir JavaScript, sessão ou bloquear clientes HTTP simples. Login, CAPTCHA e paywall ficam com o usuário.
+
+### Permissões e modo autônomo
+
+Antes de agir, o IAM classifica cada chamada — o modelo não decide. As categorias incluem **leitura**, **editar arquivo**, **rodar comando**, **criar arquivo**, **baixar/instalar**, **enviar/publicar**, **remover** e **mexer no sistema**. Comandos de shell são analisados por partes (`;`, `&&`, `|`), e vale a parte mais arriscada. Ferramentas MCP são classificadas pelo nome (por exemplo, `send_email` é envio e `delete_item` é remoção).
+
+| Modo | Faz sozinho | Pergunta |
+|---|---|---|
+| `ask` — Perguntar | leitura | todo o resto |
+| `auto-edit` — Editar | leitura, editar e criar dentro da pasta | o resto |
+| `autonomo` — Autônomo | o que estiver como `allow` | o que estiver como `ask` |
+| `plan` — Plano | leitura | bloqueia o resto |
+| `yolo` — Livre | tudo | só sistema, se `yolo_asks_system = true` |
+
+Se ninguém responder em `wait_s` segundos (padrão 300), a ação é **negada** e o agente segue com o que der, listando no fim o que ficou pendente. O cartão de autorização oferece **Sempre nesta conversa**, **Só perguntar para criar, remover e baixar** e **Não perguntar mais neste chat**.
+
+```toml
+permission_mode = "autonomo"
+
+[permissions]
+wait_s = 300                 # 0 = espera sempre
+yolo_asks_system = true
+allow = ["bash:git status*", "bash:cargo test*", "write:src/**", "mcp__notion__*"]
+deny  = ["bash:rm -rf /*", "bash:git push*"]
+
+[permissions.autonomo]       # allow | ask | deny
+edit = "allow"
+exec = "allow"
+create = "ask"
+download = "ask"
+send = "ask"
+delete = "ask"
+system = "ask"
+outside = "ask"              # editar/criar fora da pasta de trabalho
+```
+
+**Limite importante:** um script executado como comando (`python gerar.py`) pode criar ou apagar arquivos internamente, e o IAM não vê isso antes de rodar. Para controle total, use `exec = "ask"` ou o modo `plan` para leitura.
+
+### Pastas de trabalho
+
+Cada conversa tem uma **pasta principal** (onde rodam comandos e caminhos relativos) e pode ter pastas extras liberadas. Use o botão de pasta no chat, `/pasta caminho` (troca a principal), `/pasta+ caminho` (adiciona) e `/pastas` (lista), ou peça no prompt. O agente usa a ferramenta `folders` e você aprova no cartão; “Sempre” transforma a pasta em confiável.
+
+Em **Ajustes › Pastas de trabalho** ficam as pastas confiáveis (liberadas em todas as conversas), a pasta principal das novas conversas e a opção de restringir também a leitura às pastas liberadas. Fica em `[workspace]` no `config.toml`.
+
+<a id="documentos-planilhas-e-diagramas"></a>
+## Documentos, planilhas e diagramas
+
+Para apresentações, Word, planilhas e PDFs, o agente segue o mesmo processo: carrega a skill do formato (`apresentacoes-design`, `documentos-word`, `planilhas-design`, `pdf-design`), planeja o roteiro, gera com a ferramenta pronta (sem escrever scripts), corrige avisos de layout e roda `preview_document` para revisão visual.
+
+- **`create_xlsx`** — planilhas profissionais por abas: painéis com KPIs em fórmula, tendências, rankings, roscas, funis e tabelas com variação; resumos por `SUMIFS`/`COUNTIFS` que recalculam; base em tabela do Excel; premissas com nomes; aba Sobre. O painel tem quatro temas (`claro`, `escuro`, `grafite`, `navy`) e visões numa grade de 12. Bases longas vêm de CSV/JSON/XLSX (`rows_from`). Usa Python + openpyxl; sem ele, cai no modo simples embutido.
+- **`create_pptx`** — apresentações no padrão executivo/analítico: tag acima do título, título-conclusão, KPIs com variação, caixas “O QUE ISSO DIZ”, tabelas, agenda, cartões de plano, seções escuras, capa dividida, gráficos nativos, ícones Lucide e rodapé. Confere se os textos cabem e devolve avisos de layout.
+- **`create_docx`** — documentos Word com capa em página própria, títulos numerados, KPIs, caixas de leitura, tabelas, citações e rodapé com página.
+- **`create_pdf`** — Markdown/HTML → PDF com capa, KPIs, tabelas, callouts, gráficos SVG e paginação.
+- **`create_diagram`** — ER, fluxogramas, arquitetura e grafos, com ou sem cor, em `.svg`, `.png`, `.pdf`, `.html` ou `.mmd`.
+- **`preview_document`** — converte PPTX/DOCX/XLSX/PDF em imagens com LibreOffice, abre a prévia no painel lateral e pode pedir ao modelo de visão uma revisão por página; em planilhas, acusa erros de fórmula.
+- **`sql`** — SQLite, MySQL/MariaDB e PostgreSQL: consultas e leitura de esquema com diagrama ER.
+
+<p align="center">
+  <img src="docs/screenshots/planilhas-quatro-temas.png" alt="Exemplo de painel de vendas gerado pelo create_xlsx nos quatro temas" width="700">
+</p>
+
+<p align="center"><sub>Exemplo de painel gerado pelo <code>create_xlsx</code> nos quatro temas (dados fictícios).</sub></p>
+
+Paletas compartilhadas por planilhas, PDFs e diagramas: `oceano`, `esmeralda`, `grafite`, `corporativo`, `terra`, `violeta`, `mono` e outras disponíveis nas ferramentas. Os ícones dos slides são da biblioteca [Lucide](https://lucide.dev) (licença ISC), já convertidos e embutidos no IAM.
+
+`write_file` ajusta a codificação pelo tipo de arquivo: `.bat`/`.cmd` com CRLF (e `chcp 65001` quando há acentos), `.ps1` e `.csv` com BOM UTF-8 quando há acentos. A skill `scripts-windows` traz as regras de scripts; a `dependencias`, o que fazer quando falta algo instalado.
+
+<a id="extensibilidade"></a>
+## Skills, agentes, comandos e plugins
+
+O IAM segue o formato do Claude Code e lê recursos de `~/.iam`, `~/.claude`, `./.claude` e `./.iam`:
+
+- `skills/<nome>/SKILL.md` — skills. Já vêm com o IAM: `apresentacoes-design`, `criar-projeto`, `dependencias`, `diagramas`, `documentos-word`, `github-fluxo`, `javascript-node`, `modelos-locais`, `navegador`, `no-ai-slop`, `pdf-design`, `pesquisa-web`, `planilhas-design`, `python`, `react`, `react-native`, `rust`, `scripts-windows`, `sql-bancos` e `visao`.
+- `agents/<nome>.md` — subagentes (frontmatter `name`, `description`, `tools`, `model`). Por padrão: `explorador`, `planejador`, `programador`, `pesquisador` e `revisor`; o plugin de exemplo traz o `depurador`.
+- `commands/<nome>.md` — viram `/nome args` (`$ARGUMENTS`, `$1`…). Exemplos: `commit`, `plano`, `revisar`, `testar`.
+- `prompts/<nome>.md` — pré-prompts (`padrao`, `programador`, `pesquisador`, `conciso`, `tutor`, `assistente`). Use `-p nome`, `/prompt nome` ou `iam prompts use nome`.
+- `plugins/**/.claude-plugin/plugin.json` (ou `.iam-plugin`) — pacotes com skills, agentes, comandos e MCP.
+- `mcp.json`/`.mcp.json` — servidores MCP (veja [Conectores MCP](#conectores-mcp)).
+- `IAM.md`, `CLAUDE.md` ou `AGENTS.md` no projeto — instruções do projeto, carregadas automaticamente.
+
+### Instalando recursos de terceiros
+
+```bash
+iam skills install usuario/repo                # baixa de um repositório GitHub, URL git ou pasta local
+iam plugins install usuario/repo               # marketplace no formato Claude (todos os plugins)
+iam plugins install plugin@usuario/repo        # só um plugin do marketplace
+```
+
+O instalador de skills procura arquivos `SKILL.md` no repositório. Prefira revisar o conteúdo antes de instalar: skills podem incluir instruções e scripts que serão executados com as suas permissões.
+
+### Criando uma skill
+
+```markdown
+---
+name: revisar-sql
+description: Use quando o usuário pedir revisão de consultas SQL ou otimização de índice.
+---
+
+# Revisar SQL
+
+1. Leia o esquema e as consultas envolvidas.
+2. Explique o plano de execução e aponte índices, junções e filtros problemáticos.
+3. Sugira a versão corrigida e um teste para validar.
+```
+
+Salve em `~/.iam/skills/revisar-sql/SKILL.md` (ou no projeto, em `.iam/skills/`). O nome e a descrição vêm do frontmatter; a descrição é usada para o modelo decidir quando carregar a skill.
+
+### Comandos personalizados e prompts
+
+Um comando é um Markdown em `~/.iam/commands/`. Por exemplo, `revisar.md` vira `/revisar`. Use `$ARGUMENTS` para o texto completo ou `$1`, `$2` para argumentos posicionais. Os pré-prompts permitem trocar o tom/roteiro do agente sem reiniciar o IAM.
+
+> **Hooks do Claude Code** (`PreToolUse`, `PostToolUse` etc.) ainda não são executados. Plugins carregam skills, agentes, comandos e MCP; consulte [Limitações conhecidas](#limitacoes).
+
+<a id="conectores-mcp"></a>
+## Conectores MCP
+
+O IAM fala MCP por **stdio**, **HTTP** e **SSE**, e conecta os servidores em segundo plano. As ferramentas aparecem no agente como `mcp__<servidor>__<ferramenta>` e são classificadas pelas permissões pelo nome.
+
+```bash
+iam mcp add fs -- npx -y @modelcontextprotocol/server-filesystem "$HOME/projetos"
+iam mcp add fetch -- uvx mcp-server-fetch
+iam mcp enable playwright
+iam mcp test <servidor>       # conecta e lista as ferramentas
+iam mcp list
+iam connectors                # catálogo de conectores remotos
+iam connectors add notion     # adiciona e abre o login OAuth no navegador
+```
+
+No Windows, troque `"$HOME/projetos"` por `"$env:USERPROFILE\projetos"` (PowerShell) ou pelo caminho desejado. Servidores também podem vir de `mcp.json`, `.mcp.json`, `~/.claude.json` e de plugins. Os principais conectores remotos disponíveis no catálogo incluem Notion, Linear, Atlassian (Jira/Confluence), Asana, GitHub, Sentry, Stripe, Intercom, Canva, monday.com, Attio, Hugging Face, Jam, Context7 e Cloudflare Docs; qualquer URL MCP compatível também funciona.
+
+O login OAuth 2.1 faz descoberta de metadados, registro dinâmico de cliente e PKCE, e renova o token sozinho. Na web, cada servidor tem **Entrar**, **Reconectar** e **Ativar/Desativar**, com erros explicando o que fazer (programa faltando, variável não definida na URL, endereço errado ou login).
+
+> Ferramentas MCP podem ler dados, enviar mensagens, alterar sistemas e executar comandos dependendo do servidor. Instale e conceda acesso apenas a servidores em que você confia.
+
+<a id="rag-e-memoria"></a>
+## Notebooks (RAG) e memória
+
+### Notebooks
+
+Os notebooks permitem conversar com vários documentos sem estourar o contexto. Os arquivos ficam indexados em `~/.iam/notebooks`; a cada pergunta, só os trechos mais relevantes (até `notebook_tokens`, padrão 6000, e no máximo 40% do espaço livre) vão para o modelo, com citações `[1]`, `[2]`. O modelo pode buscar mais com `notebook_search` e ler uma fonte por partes com `notebook_read`.
+
+- **Formatos:** PDF (com `pdftotext` do poppler, se instalado, senão o leitor embutido), DOCX, PPTX, XLSX/ODS/CSV, HTML, TXT/MD, JSON, código, Jupyter e imagens (descritas pelo modelo de visão).
+- **OCR:** PDFs escaneados, ou páginas escaneadas dentro de PDFs comuns, passam por OCR automaticamente apenas nas páginas sem texto. O PDFium (`iam ocr install`) renderiza a página; o Tesseract (`winget install UB-Mannheim.TesseractOCR`) ou o modelo de visão lê o texto. `iam ocr` mostra o que está disponível. Config: `[ocr] engine = "auto" | "tesseract" | "vision" | "off"`, `languages = "por+eng"` e `dpi = 300`.
+- **Busca:** BM25 (palavras-chave, sem modelo) sempre; com um modelo em `roles.embedding` (por exemplo `ollama::bge-m3`, `gguf:nomic-embed-text-v1.5` ou `lmstudio::text-embedding-nomic-embed-text-v1.5`), busca também por significado e combina as duas.
+- **Web:** aba **Notebooks** (criar, arrastar arquivos/pastas, colar texto, ligar/desligar fontes, testar a busca, gerar guia). No chat, o clipe aceita documentos (viram o notebook da conversa) e o botão de livro anexa notebooks.
+- **Terminal:** `iam nb add "Contratos" pasta/ arquivo.pdf`, `iam nb show contratos`, `iam nb search contratos multa`, `iam -n contratos` (chat com o notebook), `/notebook nome` dentro do chat.
+
+Para ativar a busca semântica, defina `roles.embedding` em `~/.iam/config.toml` (ou nos papéis em Ajustes):
+
+```toml
+[roles]
+embedding = "ollama::bge-m3"
+```
+
+Sem um modelo de embedding, os notebooks continuam funcionando com busca por palavra-chave.
+
+### Memória
+
+- `~/.iam/memory.md` — memória global, injetada no prompt de sistema (até 6.000 caracteres).
+- `<pasta>/.iam/memory.md` — memória do projeto.
+- O agente pode acrescentar, listar, remover ou substituir entradas com a ferramenta `memory` (`action=add|list|remove|replace`, `scope=global|projeto`). Na web, a memória global pode ser editada em **Ajustes › Memória**.
+- Diferente do Claude, o IAM **não faz extração/consolidação automática em segundo plano**: a gravação é feita pelo agente quando você pede para lembrar, ou por você editando o arquivo.
+- `chat_search` procura por palavra-chave nas conversas salvas quando você pede para lembrar de outro chat.
+
+Instruções de projeto (`IAM.md`, `CLAUDE.md`, `AGENTS.md`) são carregadas automaticamente e complementam a memória; use-as para regras permanentes do repositório.
+
+<a id="configuracao"></a>
+## Configuração e pastas
+
+O diretório global é `~/.iam` (no Windows, `%USERPROFILE%\.iam`). A variável `IAM_HOME` pode apontar para outro diretório, útil para testes isolados.
+
+| Caminho | Conteúdo |
+|---|---|
+| `config.toml` | Configuração principal (modelos, papéis, permissões, aparência, logs, pastas). |
+| `skills/`, `agents/`, `commands/`, `prompts/`, `plugins/` | Recursos carregados pelo agente. |
+| `mcp.json` | Servidores MCP adicionais. |
+| `memory.md` | Memória global. |
+| `notebooks/` | Índices, cópias e trechos dos notebooks (RAG). |
+| `sessions/` | Conversas salvas. |
+| `logs/` | Logs JSONL de requisições, ferramentas e eventos. |
+| `browser-profile/` | Perfil do navegador próprio (cookies e logins). |
+| `bin/` | Binário instalado e ferramentas auxiliares (llama-server, PDFium). |
+
+Arquivos locais do projeto podem ficar em `./.iam` (por exemplo, `./.iam/memory.md`) e `./.claude`; instruções do projeto podem estar em `IAM.md`, `CLAUDE.md` ou `AGENTS.md`. O IAM também lê recursos de `~/.claude` para compatibilidade.
+
+A maior parte das opções pode ser ajustada em **Ajustes** na interface web; as alterações vão para `config.toml`. Alguns exemplos de configuração aparecem nas seções de [permissões](#agente-ferramentas-e-permissoes), [modelos](#modelos-e-provedores) e [RAG](#rag-e-memoria).
+
+### Chaves e variáveis de ambiente
+
+As chaves de provedores pagos ficam em variáveis de ambiente (veja a lista em [Modelos e provedores](#modelos-e-provedores)). O GitHub pode usar `GITHUB_TOKEN` ou o token do `gh`; ferramentas MCP podem usar variáveis próprias. Nenhuma chave é necessária para usar apenas modelos locais.
+
+<a id="logs-e-diagnostico"></a>
+## Logs e diagnóstico
+
+- `~/.iam/logs/iam-AAAA-MM-DD.jsonl` registra requisições (modelo, tokens de entrada/saída, tempo até o primeiro token, tokens/s, draft aceito), ferramentas (duração, erro), carregamentos, downloads, visão e OAuth.
+- `iam logs -f` acompanha ao vivo e `iam logs --kind request` filtra por tipo. `keep_days` controla a retenção; `[logging] level = "debug"` grava também prompts e respostas completos.
+- No terminal, cada resposta mostra o contexto usado em relação à janela, tokens/s e draft aceito; a interface web mostra RAM/VRAM a cada 5 s.
+- `iam doctor` verifica dependências; `iam ocr` verifica o OCR; `iam system` mostra CPU, RAM e VRAM; `iam models ps` mostra o que está carregado.
+- Em caso de erro do modelo, o IAM informa o motivo e, quando possível, recarrega ou ajusta o contexto automaticamente.
+
+<a id="seguranca-e-privacidade"></a>
+## Segurança e privacidade
+
+- **Local por padrão.** Sessões, memória, notebooks, logs, perfil de navegador e configuração ficam em `~/.iam`. O IAM não exige conta nem serviço central e não inclui telemetria.
+- **Modelos locais** não enviam prompts para fora; **provedores pagos** recebem o conteúdo necessário para gerar a resposta (e as ferramentas MCP conectadas recebem o que o agente enviar).
+- **Chaves** ficam em variáveis de ambiente, não no repositório. Não compartilhe logs em modo debug: eles podem conter prompts e respostas completas.
+- **Permissões:** modos e aprovações reduzem o risco de ações inesperadas, mas não são um sandbox de sistema operacional. Comandos e scripts executados podem alterar arquivos fora do alcance da classificação; use `exec = "ask"` ou `plan` para controle maior.
+- **Skills, plugins e MCP de terceiros** rodam com as suas permissões e podem incluir scripts, instruções e ferramentas. Instale apenas de fontes confiáveis e revise o conteúdo.
+- **Interface web:** sem autenticação de usuário; use em `localhost` ou rede confiável. Não exponha `iam serve` diretamente à internet.
+- **IAM Link:** proteja o endpoint com token e use sobre Tailscale/Headscale ou outra rede confiável; o token autoriza o acesso aos modelos.
+- **Navegador:** o modo `usuario` usa seus logins reais; o modo `proprio` mantém um perfil separado em `~/.iam/browser-profile`. Não compartilhe esse perfil.
+
+<a id="desenvolvimento"></a>
+## Desenvolvimento
+
+### Build e testes
+
+```bash
+cargo build --release
+cargo test --locked
+cargo fmt --check
+cargo clippy --all-targets
+```
+
+O CI em `.github/workflows/build.yml` roda `cargo test --locked` e `cargo build --release` em Windows e Ubuntu 22.04, publica os binários como artefatos e, em tags `v*`, cria uma release. Para preparar o ambiente no Windows, use o `scripts/instalar.ps1` ou instale Rust e Visual Studio Build Tools manualmente.
+
+### Estrutura do código
+
+```text
+src/main.rs        CLI (clap), subcomandos e inicialização
+src/agent.rs       loop do agente, contexto, visão automática, compactação, permissões
+src/llm.rs         provedores, roteador de requisições e streaming
+src/anthropic.rs   API nativa do Claude
+src/gguf.rs        leitura de cabeçalhos GGUF e gestão de processos llama-server
+src/hub.rs         busca/download no Hugging Face, Ollama e LM Studio
+src/modelctl.rs    carregar, descarregar e listar modelos
+src/sysmon.rs      RAM, VRAM, CPU e estimativas de memória
+src/config.rs      config.toml, presets, papéis e pastas
+src/resources.rs   descoberta de skills, agentes, comandos, plugins e MCP
+src/prompts.rs     pré-prompts e instruções de sistema
+src/mcp.rs         cliente MCP (stdio, HTTP e SSE)
+src/connectors.rs  catálogo e OAuth 2.1 dos conectores
+src/tools/         ferramentas: arquivos, shell, web, navegador, GitHub, SQL, visão, modelos, meta
+src/docs.rs        geração de XLSX/PPTX/DOCX/PDF
+src/diagram.rs     geração de diagramas
+src/preview.rs     renderização de prévias de documentos
+src/notebook.rs    notebooks: ingestão, chunking, embeddings, BM25, OCR e RAG
+src/ocr.rs         fallback de OCR (PDFium, Tesseract, visão)
+src/memory.rs      memória global/projeto
+src/logging.rs     logs JSONL
+src/link.rs        IAM Link e integração com LM Link
+src/server.rs      API HTTP e servidor da interface web
+src/repl.rs        chat no terminal
+src/assets.rs      arquivos padrão embutidos no binário
+assets/ui.html     interface web (HTML/CSS/JS)
+assets/defaults/   skills, agentes, comandos, prompts, MCP e plugin de exemplo
+assets/vendor/     bibliotecas JavaScript embutidas (marked, highlight.js, DOMPurify)
+assets/icons.zip   ícones Lucide embutidos
+scripts/           instaladores e utilitários de download do llama.cpp
+docs/screenshots/  capturas usadas neste README
+```
+
+### Contribuindo
+
+Contribuições são bem-vindas! Abra uma issue para relatar problemas ou propor melhorias e envie um pull request com testes quando aplicável. Antes de abrir o PR, rode `cargo fmt --check` e `cargo test --locked`. Descreva o comportamento observado, o comportamento esperado e o sistema operacional usado.
+
+Para mudanças de interface, inclua uma captura de tela e verifique o tema claro e o escuro. Para mudanças em ferramentas, considere os modos de permissão e atualize a documentação ou as skills relacionadas.
+
+<a id="limitacoes"></a>
+## Limitações conhecidas
+
+- O tool calling depende do modelo. Modelos muito pequenos ou “uncensored” erram o formato com frequência; nesses casos use `tool_format = "xml"` no preset.
+- Os hooks do Claude Code (`PreToolUse`, `PostToolUse` etc.) ainda não são executados. Plugins carregam skills, agentes, comandos e MCP.
+- A interface web não tem autenticação e foi feita para uso local; não a exponha diretamente à internet.
+- PDFs/PNGs de diagramas e o navegador precisam de Chrome ou Edge instalados. A pré-visualização de documentos depende de LibreOffice.
+- A busca no DuckDuckGo pode ser limitada temporariamente após muitas consultas; para uso intenso, configure SearXNG ou Brave.
+- Sem `roles.embedding`, os notebooks usam apenas BM25 (palavras-chave). A memória não é extraída/consolidada automaticamente e o `chat_search` é por palavra-chave.
+- O IAM não é um sandbox de sistema operacional: comandos e scripts rodam com as permissões do usuário. Revise o que o agente vai executar.
+- Skills e servidores MCP muito grandes podem consumir bastante contexto; em modelos de janela curta, prefira o perfil `core`, carregue só as skills necessárias e use RAG para documentos extensos.
+- O CI cobre Windows e Ubuntu; macOS não é testado oficialmente.
+- A versão `0.1.0` está em desenvolvimento ativo: formatos de configuração e detalhes de interface podem mudar.
+
+<a id="licenca"></a>
+## Licença e créditos
+
+Este projeto está licenciado sob a **MIT License**. Veja o arquivo [LICENSE](LICENSE). Copyright © 2026 Ronaldo Segundo Jr.
+
+- **Autor:** [Ronaldo Segundo Jr](https://github.com/ronaldosegundojr)
+- **Formato compatível com Claude Code:** agradecimentos ao ecossistema de skills, agentes, comandos, plugins e MCP do Claude Code, que inspirou a estrutura de recursos do IAM. O IAM é um projeto independente, sem afiliação com a Anthropic.
+- **Bibliotecas embutidas:** [marked](https://marked.js.org) (MIT), [highlight.js](https://highlightjs.org) (BSD-3-Clause) e [DOMPurify](https://github.com/cure53/DOMPurify) (Apache-2.0/MPL-2.0). Os avisos de licença estão preservados nos arquivos em `assets/vendor/`.
+- **Ícones:** [Lucide](https://lucide.dev) (ISC).
+- **Ferramentas externas:** llama.cpp, LM Studio, Ollama, LibreOffice, Tesseract, PDFium e os servidores MCP são projetos de terceiros, com suas próprias licenças.
+
+Se você usar o IAM para gerar documentos, imagens ou código, verifique as licenças e os direitos de uso do conteúdo produzido. O software é fornecido “como está”, sem garantias; veja [LICENSE](LICENSE).
+
+<p align="center"><sub>Feito com Rust. Abra uma <a href="https://github.com/ronaldosegundojr/IAM/issues">issue</a> para relatar problemas ou sugerir melhorias.</sub></p>

@@ -1,0 +1,23 @@
+# Build
+/target/
+
+# Estado local do IAM e segredos
+/.iam/
+.env
+.env.*
+!.env.example
+
+# Logs, backups e arquivos gerados por testes/experimentos
+*.log
+backup-*/
+.iamcfg_tmp*
+Claude outputs/
+charts_ppt/
+__pycache__/
+*.py[cod]
+
+# Editores e sistema operacional
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

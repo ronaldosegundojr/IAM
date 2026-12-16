@@ -1,0 +1,193 @@
+//! Arquivos padrão embutidos no binário e instalados em ~/.iam no primeiro uso (ou com `iam init`).
+
+use crate::config::{iam_home, Config};
+use anyhow::Result;
+
+pub const DEFAULTS: &[(&str, &str)] = &[
+    ("IAM.md", include_str!("../assets/defaults/IAM.md")),
+    (
+        "agents/explorador.md",
+        include_str!("../assets/defaults/agents/explorador.md"),
+    ),
+    (
+        "agents/pesquisador.md",
+        include_str!("../assets/defaults/agents/pesquisador.md"),
+    ),
+    (
+        "agents/planejador.md",
+        include_str!("../assets/defaults/agents/planejador.md"),
+    ),
+    (
+        "agents/programador.md",
+        include_str!("../assets/defaults/agents/programador.md"),
+    ),
+    (
+        "agents/revisor.md",
+        include_str!("../assets/defaults/agents/revisor.md"),
+    ),
+    (
+        "commands/commit.md",
+        include_str!("../assets/defaults/commands/commit.md"),
+    ),
+    (
+        "commands/plano.md",
+        include_str!("../assets/defaults/commands/plano.md"),
+    ),
+    (
+        "commands/revisar.md",
+        include_str!("../assets/defaults/commands/revisar.md"),
+    ),
+    (
+        "commands/testar.md",
+        include_str!("../assets/defaults/commands/testar.md"),
+    ),
+    ("mcp.json", include_str!("../assets/defaults/mcp.json")),
+    (
+        "plugins/dev-essencial/.iam-plugin/plugin.json",
+        include_str!("../assets/defaults/plugins/dev-essencial/.iam-plugin/plugin.json"),
+    ),
+    (
+        "plugins/dev-essencial/agents/depurador.md",
+        include_str!("../assets/defaults/plugins/dev-essencial/agents/depurador.md"),
+    ),
+    (
+        "plugins/dev-essencial/commands/pr.md",
+        include_str!("../assets/defaults/plugins/dev-essencial/commands/pr.md"),
+    ),
+    (
+        "prompts/assistente.md",
+        include_str!("../assets/defaults/prompts/assistente.md"),
+    ),
+    (
+        "prompts/conciso.md",
+        include_str!("../assets/defaults/prompts/conciso.md"),
+    ),
+    (
+        "prompts/padrao.md",
+        include_str!("../assets/defaults/prompts/padrao.md"),
+    ),
+    (
+        "prompts/pesquisador.md",
+        include_str!("../assets/defaults/prompts/pesquisador.md"),
+    ),
+    (
+        "prompts/programador.md",
+        include_str!("../assets/defaults/prompts/programador.md"),
+    ),
+    (
+        "prompts/tutor.md",
+        include_str!("../assets/defaults/prompts/tutor.md"),
+    ),
+    (
+        "skills/criar-projeto/SKILL.md",
+        include_str!("../assets/defaults/skills/criar-projeto/SKILL.md"),
+    ),
+    (
+        "skills/diagramas/SKILL.md",
+        include_str!("../assets/defaults/skills/diagramas/SKILL.md"),
+    ),
+    (
+        "skills/github-fluxo/SKILL.md",
+        include_str!("../assets/defaults/skills/github-fluxo/SKILL.md"),
+    ),
+    (
+        "skills/javascript-node/SKILL.md",
+        include_str!("../assets/defaults/skills/javascript-node/SKILL.md"),
+    ),
+    (
+        "skills/modelos-locais/SKILL.md",
+        include_str!("../assets/defaults/skills/modelos-locais/SKILL.md"),
+    ),
+    (
+        "skills/navegador/SKILL.md",
+        include_str!("../assets/defaults/skills/navegador/SKILL.md"),
+    ),
+    (
+        "skills/no-ai-slop/LICENSE",
+        include_str!("../assets/defaults/skills/no-ai-slop/LICENSE"),
+    ),
+    (
+        "skills/no-ai-slop/SKILL.md",
+        include_str!("../assets/defaults/skills/no-ai-slop/SKILL.md"),
+    ),
+    (
+        "skills/no-ai-slop/agents/openai.yaml",
+        include_str!("../assets/defaults/skills/no-ai-slop/agents/openai.yaml"),
+    ),
+    (
+        "skills/no-ai-slop/eval.md",
+        include_str!("../assets/defaults/skills/no-ai-slop/eval.md"),
+    ),
+    (
+        "skills/pdf-design/SKILL.md",
+        include_str!("../assets/defaults/skills/pdf-design/SKILL.md"),
+    ),
+    (
+        "skills/pesquisa-web/SKILL.md",
+        include_str!("../assets/defaults/skills/pesquisa-web/SKILL.md"),
+    ),
+        (
+        "skills/apresentacoes-design/SKILL.md",
+        include_str!("../assets/defaults/skills/apresentacoes-design/SKILL.md"),
+    ),
+    (
+        "skills/documentos-word/SKILL.md",
+        include_str!("../assets/defaults/skills/documentos-word/SKILL.md"),
+    ),
+    (
+        "skills/scripts-windows/SKILL.md",
+        include_str!("../assets/defaults/skills/scripts-windows/SKILL.md"),
+    ),
+    (
+        "skills/dependencias/SKILL.md",
+        include_str!("../assets/defaults/skills/dependencias/SKILL.md"),
+    ),
+    (
+        "skills/planilhas-design/SKILL.md",
+        include_str!("../assets/defaults/skills/planilhas-design/SKILL.md"),
+    ),
+    (
+        "skills/python/SKILL.md",
+        include_str!("../assets/defaults/skills/python/SKILL.md"),
+    ),
+    (
+        "skills/react-native/SKILL.md",
+        include_str!("../assets/defaults/skills/react-native/SKILL.md"),
+    ),
+    (
+        "skills/react/SKILL.md",
+        include_str!("../assets/defaults/skills/react/SKILL.md"),
+    ),
+    (
+        "skills/rust/SKILL.md",
+        include_str!("../assets/defaults/skills/rust/SKILL.md"),
+    ),
+    (
+        "skills/sql-bancos/SKILL.md",
+        include_str!("../assets/defaults/skills/sql-bancos/SKILL.md"),
+    ),
+    (
+        "skills/visao/SKILL.md",
+        include_str!("../assets/defaults/skills/visao/SKILL.md"),
+    ),
+];
+
+pub fn install_defaults(force: bool) -> Result<()> {
+    let home = iam_home();
+    std::fs::create_dir_all(home.join("bin"))?;
+    std::fs::create_dir_all(home.join("models"))?;
+    for (rel, content) in DEFAULTS {
+        let p = home.join(rel);
+        if p.exists() && !force {
+            continue;
+        }
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(&p, content)?;
+    }
+    if !Config::path().exists() || force {
+        Config::default().save()?;
+    }
+    Ok(())
+}

@@ -1,0 +1,63 @@
+[package]
+name = "iam"
+version = "0.1.0"
+edition = "2021"
+description = "IAM - harness local para agentes de IA com LLMs locais (LM Studio, Ollama, llama.cpp), skills, subagentes, plugins, MCP e LM Link"
+authors = ["Ronaldo Segundo Jr"]
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/ronaldosegundojr/IAM"
+homepage = "https://github.com/ronaldosegundojr/IAM"
+
+[[bin]]
+name = "iam"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+toml = "0.8"
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+futures = "0.3"
+async-trait = "0.1"
+regex = "1"
+ignore = "0.4"
+globset = "0.4"
+html2text = "0.12"
+axum = "0.7"
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect"] }
+dirs = "5"
+rustyline = "14"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+which = "6"
+urlencoding = "2"
+async-stream = "0.3"
+base64 = "0.22"
+crossterm = "0.28"
+tokio-stream = "0.1"
+sysinfo = "0.33"
+rust_xlsxwriter = { version = "0.80", features = ["chrono"] }
+pulldown-cmark = "0.12"
+calamine = { version = "0.32", features = ["dates"] }
+sha2 = "0.10"
+rand = "0.8"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "sqlite", "mysql", "postgres", "any", "chrono"] }
+pdf-extract = { version = "0.12.1", default-features = false }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+lopdf = { version = "0.42", default-features = false }
+pdfium-render = "0.9.7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+flate2 = "1.1.11"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

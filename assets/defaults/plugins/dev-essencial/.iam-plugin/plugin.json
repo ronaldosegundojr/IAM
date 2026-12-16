@@ -1,0 +1,6 @@
+{
+  "name": "dev-essencial",
+  "version": "0.1.0",
+  "description": "Exemplo de plugin: comando /pr e subagente depurador. Plugins agrupam skills, agentes, comandos e servidores MCP.",
+  "mcpServers": {}
+}
