@@ -26,6 +26,7 @@ Ele usa o mesmo formato de skills, agentes, comandos, plugins e MCP do Claude Co
 - [Modelos e provedores](#modelos-e-provedores)
 - [Gauss8D](#gauss8d)
 - [Modo Uncensored](#modo-uncensored)
+- [Usar o Gauss8D em outros apps (API OpenAI)](#usar-o-gauss8d-em-outros-apps-api-openai)
 - [Interface web](#interface-web)
 - [Agente, ferramentas e permissões](#agente-ferramentas-e-permissões)
 - [Documentos, planilhas e diagramas](#documentos-planilhas-e-diagramas)
@@ -297,9 +298,9 @@ As ferramentas (arquivos, terminal, navegador) rodam na máquina onde você est�
 
 O IAM pode usar o **Qwen4-35B-A3B Gauss8D** da [InVRAM Labs](https://huggingface.co/InVRAM-Labs/Qwen4-35B-A3B-Gauss8D-12GB-1M) como um provider local opcional. É um MoE de 35B parâmetros quantizado em `.g8d` para rodar em uma única GPU de 12 GB; a model card informa contexto de até 1M tokens e desempenho de agente na faixa de 50/50 no AgentSmoke-50 (edição Full-Engram).
 
-O IAM **não implementa o runtime do modelo**: ele conecta a um servidor `invram-run` já em execução, que fala a API OpenAI (`/v1/chat/completions` e `/v1/models`) e a API Anthropic (`/v1/messages`). A integração, o liga/desliga e o status ficam em **Ajustes › Gauss8D**; o endpoint padrão é `http://127.0.0.1:8088/v1`. O ID do modelo é o que o runner anuncia em `/v1/models`; no `invram-run 0.2.4` com o `--model-name` padrão ele costuma ser o nome da pasta (`zero-engram` ou `full-engram`), e o IAM mostra o ID real em **Modelos**.
+O IAM **não implementa o runtime do modelo**: ele conecta a um servidor `invram-run` que fala a API OpenAI (`/v1/chat/completions` e `/v1/models`) e a API Anthropic (`/v1/messages`). A integração, o liga/desliga, o status e o **início/parada do runner** ficam em **Ajustes › Gauss8D**; o IAM pode iniciar, parar e reiniciar o runner pelos botões (ou no auto-start ao abrir o servidor web do IAM), com comandos configuráveis. O endpoint padrão é `http://127.0.0.1:8088/v1`. O ID do modelo é o que o runner anuncia em `/v1/models`; no `invram-run 0.2.4` com o `--model-name` padrão ele costuma ser o nome da pasta (`zero-engram` ou `full-engram`), e o IAM mostra o ID real em **Modelos**.
 
-> **Requisitos e hardware.** O `invram-run` distribui binários CUDA para **Linux x86_64** (`sm_70`–`sm_120`), então no Windows é preciso usar **WSL2 ou Docker** — não há wheel nativo para Windows. Uma RTX 2060 12 GB (`sm_75`) atende ao requisito de GPU; 32 GB de RAM são suficientes para a edição Zero-Engram. **Atenção à VRAM livre:** o boot do modelo ocupa cerca de **10,76 GiB** e o pico chega a ~11,98 GB; em Windows com o monitor ligado na GPU, o desktop e apps podem consumir 1–2 GB. Antes de testar, feche jogos/browsers com aceleração de GPU e, se possível, use a iGPU do Ryzen 5 5600G para o vídeo. A edição Full-Engram usa +10,56 GB de RAM de CPU (tabela de engram), por isso pede mais memória dedicada ao WSL; com 24 GB alocados ao WSL, **Zero e Full carregaram e responderam em 768K** nesta máquina (RTX 2060 12 GB, 32 GB de RAM). Para 1M, prefira a Zero-Engram e verifique a memória do WSL.
+> **Requisitos e hardware.** O `invram-run` distribui binários CUDA para **Linux x86_64** (`sm_70`–`sm_120`), então no Windows é preciso usar **WSL2 ou Docker** — não há wheel nativo para Windows. Uma RTX 2060 12 GB (`sm_75`) atende ao requisito de GPU; 32 GB de RAM são suficientes para a edição Zero-Engram. **Atenção à VRAM livre:** o boot do modelo ocupa cerca de **10,76 GiB** e o pico chega a ~11,98 GB; em Windows com o monitor ligado na GPU, o desktop e apps podem consumir 1–2 GB. Antes de testar, feche jogos/browsers com aceleração de GPU e, se possível, use a iGPU do Ryzen 5 5600G para o vídeo. A edição Full-Engram usa +10,56 GB de RAM de CPU (tabela de engram), por isso pede mais memória dedicada ao WSL; com 24 GB alocados ao WSL, **Zero e Full carregaram e responderam em 512K e 768K; a Zero também em 500K** nesta máquina (RTX 2060 12 GB, 32 GB de RAM). Para 1M, prefira a Zero-Engram e verifique a memória do WSL.
 
 > **GGUF não é compatível com o `invram-run`.** O runner carrega checkpoints **`.g8d`** do Gauss8D; ele não aceita arquivos `.gguf` do llama.cpp/LM Studio, e não há conversão pública suportada de GGUF para `.g8d`. Seu Qwen4 2-bit uncensored em GGUF (por exemplo, o Cloudroom) continua sendo usado normalmente pelo IAM pelo caminho `gguf:`/`llama-server`; para ter o 1M em 12 GB é preciso baixar uma das edições oficiais do Gauss8D, que são derivadas do `Qwen/Qwen4-35B-A3B` e não de fine-tunes uncensored. Com 32 GB de RAM, comece pela **Zero-Engram** (~11,2 GB de download, 0 MB de engram); a **Full-Engram** usa o mesmo tipo de checkpoint e acrescenta ~9,8 GB de engram.
 
@@ -365,10 +366,26 @@ Dentro do WSL2, o comando equivalente é:
 
 Verifique a saúde do endpoint com `curl http://127.0.0.1:8088/health`. Se o Windows não enxergar o `127.0.0.1:8088` do WSL2, use `-HostAddr 0.0.0.0` no lançador (e mantenha a porta restrita à rede local). Com Docker Desktop, use a imagem do repositório `invram-run`, publique a porta 8088 (`-p 8088:8088`), passe `--gpus all` e os mesmos flags de `serve`.
 
+### Iniciar/parar o runner pelo IAM
+
+Em **Ajustes › Gauss8D** há os botões **Iniciar runner**, **Parar runner** e **Reiniciar**, além de **Iniciar o runner ao abrir o IAM** (auto-start quando o servidor web do IAM sobe). Eles usam dois comandos configuráveis, executados no Windows:
+
+```toml
+[gauss8d]
+engram = "none"                 # none = Zero-Engram; full = Full-Engram
+auto_start = true
+start_command = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "H:\Gauss8D\iniciar-gauss8d.ps1" -Engram {engram} -MaxSeqLen {max_seq_len}'
+stop_command = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "H:\Gauss8D\parar-gauss8d.ps1"'
+```
+
+Os placeholders `{max_seq_len}` e `{engram}` são substituídos pelos valores de **Janela do Gauss8D** e **Edição do engram** no momento de iniciar. Por isso o perfil de contexto é simples: para **500K**, use `context_length = 500000`; para **768K**, use `786432` e clique em **Reiniciar** (ou rode o lançador com `-MaxSeqLen 786432`). **Salve** as alterações antes de iniciar/reiniciar. O auto-start só vale para o servidor web do IAM (`iam serve`/abrir o IAM), não para `iam run` no terminal.
+
+O lançador `scripts/gauss8d-wsl.ps1` inicia o runner com `--presence-penalty 1.0`, `--loop-escape rollback` e `--park ram --park-idle-seconds 300`: após **5 minutos ociosos** a GPU é liberada (park em RAM) e a próxima requisição acorda o modelo. O botão **Colocar em park** faz isso na hora. Sem auto-start, o runner continua sendo um processo externo que você pode iniciar manualmente pelo lançador; **desligar o toggle "Usar Gauss8D" não encerra o runner**.
+
 ### Ativar no IAM
 
-1. Inicie o `invram-run` e deixe-o rodando.
-2. Em **Ajustes › Gauss8D**, ligue **Usar Gauss8D**. A URL, o ID do modelo, a janela e a penalidade já vêm preenchidos com os padrões; clique em **Verificar conexão** para ver modelo, `max_seq_len`, `presence_penalty`, modo de loop-escape e se a GPU está em park.
+1. Inicie o `invram-run` pelo botão **Iniciar runner** em Ajustes › Gauss8D, pelo lançador ou deixe o **auto-start** subir ao abrir o IAM.
+2. Em **Ajustes › Gauss8D**, ligue **Usar Gauss8D** e confira URL, ID do modelo, janela, edição e penalidade; clique em **Verificar conexão** para ver modelo, `max_seq_len`, `presence_penalty`, edição do engram, loop-escape e se a GPU está em park.
 3. Em **Modelos**, o modelo aparece com o ID anunciado pelo runner (no `invram-run 0.2.4`, normalmente `gauss8d::zero-engram` ou `gauss8d::full-engram`); selecione-o no chat (ou defina como modelo padrão). O atalho **Uncensored 1M** escolhe automaticamente o modelo `gauss8d::` que estiver online.
 
 O mesmo ajuste pode ser feito em `~/.iam/config.toml`:
@@ -379,8 +396,12 @@ enabled = true
 base_url = "http://127.0.0.1:8088/v1"
 api_key = "invram-local"
 model = "zero-engram"      # ID anunciado pelo runner em /v1/models
-context_length = 786432    # precisa bater com o --max-seq-len do runner
+context_length = 500000    # janela/perfil atual; precisa bater com o --max-seq-len
 presence_penalty = 1.0
+engram = "none"            # zero-engram; use "full" para Full-Engram
+auto_start = true          # inicia o runner ao abrir o servidor web do IAM
+start_command = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "H:\Gauss8D\iniciar-gauss8d.ps1" -Engram {engram} -MaxSeqLen {max_seq_len}'
+stop_command = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "H:\Gauss8D\parar-gauss8d.ps1"'
 ```
 
 **Ligar/desligar:** desligar o toggle tira o provider do roteador do IAM e esconde o modelo; o servidor `invram-run` continua rodando (como o LM Studio/Ollama). Para liberar VRAM quando o modelo estiver ocioso, use `--park ram` (o lançador já usa), o botão **Colocar em park** em Ajustes › Gauss8D ou `POST http://127.0.0.1:8088/v1/invram/park`.
@@ -392,9 +413,23 @@ presence_penalty = 1.0
 - Um preset de modelo com `presence_penalty` explícito (via Ajustes do modelo ou `/context`) tem prioridade sobre o padrão do Gauss8D.
 - O IAM mantém ainda sua própria detecção de chamadas de ferramenta repetidas; as três camadas são complementares.
 
+### Zero-Engram × Full-Engram
+
+As duas edições são o **mesmo Qwen4-35B-A3B Gauss8D** e usam a mesma GPU de ~12 GB. A diferença é uma tabela extra de conhecimento (*engram*) que fica na **RAM da CPU**:
+
+| | Zero-Engram (`--engram none`) | Full-Engram (`--engram full`) |
+|---|---|---|
+| Engram na CPU | 0 MB (`tablefree`) | ~10,56 GB de RAM |
+| VRAM da GPU | ~12 GB | ~12 GB |
+| AgentSmoke-50 (model card) | 45/50 | 50/50 |
+| GPQA-Diamond (model card) | 50,5% | 58,1% |
+| Melhor para | 500–768K em 32 GB; alternar com o Cloudroom; mais RAM livre | Mais conhecimento factual/raciocínio quando há RAM sobrando |
+
+Na prática, **comece pela Zero-Engram** (é a recomendada para 32 GB e para 500–768K); use a **Full-Engram** se quiser a melhor qualidade factual e tiver ~24 GB de RAM disponíveis (por exemplo, `memory=24GB` no `.wslconfig`). O IAM mostra a edição ativa no status (`Zero-Engram (sem engram na RAM)` ou `Full-Engram (engram na CPU)`), e **Ajustes › Gauss8D › Edição do engram** escolhe qual o comando de início usa. *Park* libera a VRAM, mas não a RAM: com a Full em park, pesos e engram continuam na RAM.
+
 ### Contexto e memória na prática
 
-- O modelo oferece **até 1M tokens** de contexto; o **IAM usa 128K por padrão** para o Gauss8D (independente da janela global dos outros modelos) e aceita ajuste até 1M em Ajustes › Gauss8D. Nesta máquina, **512K** (`524288`) e **768K** (`786432`) foram testados nas edições Zero e Full; **1M** não foi testado e fica no limite dos 12 GB (a model card cita até 1M).
+- O modelo oferece **até 1M tokens** de contexto; o **IAM usa 128K por padrão** para o Gauss8D (independente da janela global dos outros modelos) e aceita ajuste até 1M em Ajustes › Gauss8D. Nesta máquina, **500K** (`500000`, Zero), **512K** (`524288`) e **768K** (`786432`, Zero e Full) foram testados; **1M** não foi testado e fica no limite dos 12 GB (a model card cita até 1M). O perfil atual é **500K**, escolhido para deixar mais VRAM de folga.
 - Em GPUs de 12 GB, o espaço livre importa mais que o total: o boot usa ~10,76 GiB e, em ~1M, o consumo chega a ~11,98 GB. No Windows, o desktop/Shell/Steam já podem ocupar 1–2 GB da RTX; feche apps de GPU ou use a iGPU para o vídeo antes de iniciar o runner, senão o carregamento pode falhar por falta de VRAM.
 - O `invram-run` informa queda de desempenho em contextos muito longos: em uma RTX 3060 12 GB, o preenchimento de ~1M tokens levou cerca de 31 minutos, com pico de ~14,5 GiB de RAM na edição Zero-Engram. Uma RTX 2060 é mais lenta; no dia a dia use 128K–256K e, para tarefas longas, 512K–768K; reserve 1M para quando valer a pena esperar.
 - A edição **Full-Engram** melhora qualidade (AgentSmoke-50 50/50 e GPQA-Diamond 58,1%, contra 45/50 e 50,5% da Zero-Engram, segundo a model card), mas soma 10,56 GB de RAM de CPU. Em um PC com 32 GB e WSL, monitore a memória; se o WSL estiver limitado a 16 GB, comece pela Zero-Engram.
@@ -434,6 +469,19 @@ free_vram_on_switch = true
 O pré-prompt padrão fica em [assets/defaults/prompts/uncensored.md](assets/defaults/prompts/uncensored.md) e é instalado em `~/.iam/prompts/uncensored.md`. Ele pede respostas diretas, sem sermões, moralização ou disclaimers não solicitados, mantendo as regras de uso de ferramentas (ler antes de editar, confirmar ações destrutivas, não inventar resultados). Edite o arquivo para ajustar o tom. No terminal, os mesmos efeitos podem ser obtidos com `/model <spec>` e `/prompt uncensored`.
 
 Para o atalho `Uncensored`, o Cloudroom GGUF é carregado pelo fluxo normal do llama.cpp (o IAM gerencia o `llama-server`); o atalho `Uncensored 1M` só funciona quando o `invram-run` estiver rodando e o provider Gauss8D estiver ligado. O atalho não inicia nem encerra nenhum dos dois servidores. Sem a opção de liberar VRAM, os dois modelos podem ficar carregados ao mesmo tempo — em 12 GB isso não cabe; nesse caso, descarregue o Cloudroom em **Modelos › Descarregar** e use **Ajustes › Gauss8D › Colocar em park** antes de alternar.
+
+## Usar o Gauss8D em outros apps (API OpenAI)
+
+O `invram-run` expõe uma API OpenAI-compatível em `http://127.0.0.1:8088/v1` (`/chat/completions` e `/models`). Qualquer app que aceite um provedor "OpenAI-compatível" pode usar o mesmo Qwen4/Gauss8D **sem passar pelo agente do IAM** — basta o runner estar rodando (o IAM não precisa estar aberto). Use:
+
+- **Base URL:** `http://127.0.0.1:8088/v1`
+- **API key:** qualquer valor não vazio, ex.: `invram-local` (o runner local aceita)
+- **Model:** o ID real da edição que estiver rodando, ex.: `zero-engram` (ou `full-engram`)
+- **presence_penalty:** o lançador já inicia com `1.0` como padrão; a requisição pode omitir ou mandar o próprio valor
+
+Exemplo com o **CurriculX** (que já tem um conector "DeepSeek (API)" compatível com OpenAI): em **Conectores › DeepSeek (API)**, preencha **Base URL** `http://127.0.0.1:8088/v1`, **API Key** `invram-local`, **Modelo** `zero-engram`, salve, clique em **Testar** e depois em **Usar DeepSeek**. O texto (análise de vaga, carta, triagem) passa a usar o Gauss8D; a visão continua no Claude, se configurada. Testei uma requisição no formato do CurriculX (JSON mode, `max_tokens=1800`): resposta JSON válida em ~17 s com a Zero-Engram em 500K. O timeout de IA do CurriculX é 60 s; para tarefas muito longas, aumente `AI_TIMEOUT_MS` em `server/index.mjs` ou mantenha o runner acordado.
+
+Isso não altera a automação do LinkedIn nem as políticas do CurriculX: o modelo só prepara/análisa; o envio continua sendo uma ação sua (e automação de envio em massa deve respeitar os termos do LinkedIn).
 
 ## Interface web
 
@@ -693,7 +741,7 @@ As chaves de provedores pagos ficam em variáveis de ambiente (veja a lista em [
 - **Chaves** ficam em variáveis de ambiente, não no repositório. Não compartilhe logs em modo debug: eles podem conter prompts e respostas completas.
 - **Permissões:** modos e aprovações reduzem o risco de ações inesperadas, mas não são um sandbox de sistema operacional. Comandos e scripts executados podem alterar arquivos fora do alcance da classificação; use `exec = "ask"` ou `plan` para controle maior.
 - **Skills, plugins e MCP de terceiros** rodam com as suas permissões e podem incluir scripts, instruções e ferramentas. Instale apenas de fontes confiáveis e revise o conteúdo.
-- **Gauss8D/invram-run:** é um servidor local de terceiros, sem autenticação forte (qualquer chave não vazia é aceita). Mantenha-o em `127.0.0.1`; se usar `0.0.0.0`, proteja a rede. O IAM não inicia nem encerra esse processo.
+- **Gauss8D/invram-run:** é um servidor local de terceiros, sem autenticação forte (qualquer chave não vazia é aceita). Mantenha-o em `127.0.0.1`; se usar `0.0.0.0`, proteja a rede. O IAM pode iniciar/parar o runner pelos comandos configurados em Ajustes › Gauss8D (e no auto-start), mas esses comandos são executados como shell no host — configure apenas comandos confiáveis. O toggle "Usar Gauss8D" não encerra o processo; use **Parar runner**.
 - **Interface web:** sem autenticação de usuário; use em `localhost` ou rede confiável. Não exponha `iam serve` diretamente à internet.
 - **IAM Link:** proteja o endpoint com token e use sobre Tailscale/Headscale ou outra rede confiável; o token autoriza o acesso aos modelos.
 - **Navegador:** o modo `usuario` usa seus logins reais; o modo `proprio` mantém um perfil separado em `~/.iam/browser-profile`. Não compartilhe esse perfil.

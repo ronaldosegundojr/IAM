@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::process::{Command as ProcessCommand, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc, oneshot, Mutex};
@@ -500,6 +501,18 @@ async fn set_config(State(app): State<App>, Json(v): Json<Value>) -> impl IntoRe
         if let Some(x) = gv["presence_penalty"].as_f64() {
             g.presence_penalty = x as f32;
         }
+        if let Some(x) = gv["engram"].as_str() {
+            g.engram = x.to_string();
+        }
+        if let Some(x) = gv["auto_start"].as_bool() {
+            g.auto_start = x;
+        }
+        if let Some(x) = gv["start_command"].as_str() {
+            g.start_command = x.to_string();
+        }
+        if let Some(x) = gv["stop_command"].as_str() {
+            g.stop_command = x.to_string();
+        }
         g.normalize();
         c.gauss8d = g;
     }
@@ -559,18 +572,131 @@ async fn set_config(State(app): State<App>, Json(v): Json<Value>) -> impl IntoRe
     }
 }
 
-/// Situação do servidor invram-run do Gauss8D (usado pela seção Gauss8D em Ajustes).
-async fn gauss8d_status(State(app): State<App>) -> impl IntoResponse {
-    let cfg = crate::config::Config::load(&app.rt().cwd).unwrap_or_default();
-    let g = cfg.gauss8d.clone();
-    let ep = crate::llm::Endpoint {
+static G8D_STARTING: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+const G8D_START_WINDOW_SECS: u64 = 360;
+
+fn g8d_starting_active() -> bool {
+    let mut g = G8D_STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = *g {
+        if t.elapsed().as_secs() <= G8D_START_WINDOW_SECS {
+            return true;
+        }
+        *g = None;
+    }
+    false
+}
+
+fn g8d_mark_starting() -> bool {
+    let mut g = G8D_STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = *g {
+        if t.elapsed().as_secs() <= G8D_START_WINDOW_SECS {
+            return false;
+        }
+    }
+    *g = Some(std::time::Instant::now());
+    true
+}
+
+fn g8d_clear_starting() {
+    *G8D_STARTING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn gauss8d_endpoint(g: &crate::config::Gauss8dCfg) -> crate::llm::Endpoint {
+    crate::llm::Endpoint {
         name: "gauss8d".into(),
         base_url: g.base_url.clone(),
         api_key: crate::config::resolve_key(&Some(g.api_key.clone())),
         kind: "openai".into(),
         device: None,
-    };
+    }
+}
+
+/// Substitui os placeholders do comando de start pelos valores configurados.
+pub(crate) fn expand_gauss8d_command(template: &str, g: &crate::config::Gauss8dCfg) -> String {
+    template
+        .replace("{max_seq_len}", &g.context_length.to_string())
+        .replace("{context_length}", &g.context_length.to_string())
+        .replace("{engram}", &g.engram)
+}
+
+#[cfg(windows)]
+fn spawn_shell_detached(cmd: &str) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let mut c = ProcessCommand::new("cmd");
+    c.raw_arg("/C")
+        .raw_arg(cmd)
+        .creation_flags(0x0800_0000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn spawn_shell_detached(cmd: &str) -> std::io::Result<()> {
+    ProcessCommand::new("sh")
+        .arg("-c")
+        .arg(cmd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(windows)]
+fn run_shell_wait(cmd: &str) -> std::io::Result<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+    let mut c = ProcessCommand::new("cmd");
+    c.raw_arg("/C")
+        .raw_arg(cmd)
+        .creation_flags(0x0800_0000)
+        .stdin(Stdio::null())
+        .output()
+}
+
+#[cfg(not(windows))]
+fn run_shell_wait(cmd: &str) -> std::io::Result<std::process::Output> {
+    ProcessCommand::new("sh")
+        .arg("-c")
+        .arg(cmd)
+        .stdin(Stdio::null())
+        .output()
+}
+
+async fn maybe_autostart_gauss8d(cfg: crate::config::Config) {
+    let g = cfg.gauss8d.clone();
+    if !g.enabled || !g.auto_start || g.start_command.trim().is_empty() {
+        return;
+    }
+    let ep = gauss8d_endpoint(&g);
+    if ep.health().await.is_ok() {
+        g8d_clear_starting();
+        return;
+    }
+    if !g8d_mark_starting() {
+        return;
+    }
+    let cmd = expand_gauss8d_command(&g.start_command, &g);
+    match spawn_shell_detached(&cmd) {
+        Ok(_) => crate::logging::log("gauss8d_autostart", json!({"started": true, "engram": g.engram})),
+        Err(e) => {
+            g8d_clear_starting();
+            crate::logging::log("gauss8d_autostart", json!({"started": false, "error": e.to_string()}));
+        }
+    }
+}
+
+/// Situação do servidor invram-run do Gauss8D (usado pela seção Gauss8D em Ajustes).
+async fn gauss8d_status(State(app): State<App>) -> impl IntoResponse {
+    let cfg = crate::config::Config::load(&app.rt().cwd).unwrap_or_default();
+    let g = cfg.gauss8d.clone();
+    let ep = gauss8d_endpoint(&g);
     let (health, models) = tokio::join!(ep.health(), ep.list_models());
+    if health.is_ok() {
+        g8d_clear_starting();
+    }
     let health_json = health.as_ref().ok().cloned();
     let models_json: Vec<String> = models
         .as_ref()
@@ -583,6 +709,10 @@ async fn gauss8d_status(State(app): State<App>) -> impl IntoResponse {
         "model": g.model,
         "context_length": g.context_length,
         "presence_penalty": g.presence_penalty,
+        "engram": g.engram,
+        "auto_start": g.auto_start,
+        "starting": health.is_err() && g8d_starting_active(),
+        "has_start_command": !g.start_command.trim().is_empty(),
         "reachable": health.is_ok(),
         "health": health_json,
         "models": models_json,
@@ -593,16 +723,65 @@ async fn gauss8d_status(State(app): State<App>) -> impl IntoResponse {
 async fn gauss8d_park(State(app): State<App>) -> impl IntoResponse {
     let cfg = crate::config::Config::load(&app.rt().cwd).unwrap_or_default();
     let g = cfg.gauss8d.clone();
-    let ep = crate::llm::Endpoint {
-        name: "gauss8d".into(),
-        base_url: g.base_url,
-        api_key: crate::config::resolve_key(&Some(g.api_key)),
-        kind: "openai".into(),
-        device: None,
-    };
+    let ep = gauss8d_endpoint(&g);
     match ep.park_invram().await {
         Ok(v) => Json(json!({"ok": true, "result": v})),
         Err(e) => Json(json!({"ok": false, "error": format!("{e:#}")})),
+    }
+}
+
+async fn gauss8d_start(State(app): State<App>) -> impl IntoResponse {
+    let cfg = crate::config::Config::load(&app.rt().cwd).unwrap_or_default();
+    let g = cfg.gauss8d.clone();
+    if g.start_command.trim().is_empty() {
+        return Json(json!({"ok": false, "error": "Configure o comando para iniciar o runner em Ajustes › Gauss8D."}));
+    }
+    let ep = gauss8d_endpoint(&g);
+    if ep.health().await.is_ok() {
+        g8d_clear_starting();
+        return Json(json!({"ok": true, "message": "O runner já está rodando."}));
+    }
+    if !g8d_mark_starting() {
+        return Json(json!({"ok": false, "error": "O runner já está sendo iniciado; aguarde alguns minutos."}));
+    }
+    let cmd = expand_gauss8d_command(&g.start_command, &g);
+    match spawn_shell_detached(&cmd) {
+        Ok(_) => {
+            crate::logging::log("gauss8d_start", json!({"engram": g.engram, "max_seq_len": g.context_length}));
+            Json(json!({"ok": true, "message": "Iniciando o runner… isso pode levar alguns minutos."}))
+        }
+        Err(e) => {
+            g8d_clear_starting();
+            Json(json!({"ok": false, "error": format!("Não consegui executar o comando de início: {e}")}))
+        }
+    }
+}
+
+async fn gauss8d_stop(State(app): State<App>) -> impl IntoResponse {
+    let cfg = crate::config::Config::load(&app.rt().cwd).unwrap_or_default();
+    let g = cfg.gauss8d.clone();
+    if g.stop_command.trim().is_empty() {
+        return Json(json!({"ok": false, "error": "Configure o comando para parar o runner em Ajustes › Gauss8D."}));
+    }
+    let cmd = expand_gauss8d_command(&g.stop_command, &g);
+    let res = tokio::task::spawn_blocking(move || run_shell_wait(&cmd)).await;
+    g8d_clear_starting();
+    let ep = gauss8d_endpoint(&g);
+    if !ep.health().await.is_ok() {
+        crate::logging::log("gauss8d_stop", json!({"stopped": true}));
+        return Json(json!({"ok": true, "message": "Runner parado."}));
+    }
+    match res {
+        Ok(Ok(out)) => {
+            if out.status.success() {
+                Json(json!({"ok": false, "error": "O comando de parada foi executado, mas o runner ainda responde. Tente novamente."}))
+            } else {
+                let err = String::from_utf8_lossy(&out.stderr).trim().chars().take(500).collect::<String>();
+                Json(json!({"ok": false, "error": format!("O comando de parada retornou erro: {err}")}))
+            }
+        }
+        Ok(Err(e)) => Json(json!({"ok": false, "error": format!("Não consegui executar o comando de parada: {e}")})),
+        Err(e) => Json(json!({"ok": false, "error": format!("Falha interna ao parar: {e}")})),
     }
 }
 
@@ -1721,6 +1900,8 @@ pub async fn serve(
             MCP_STARTING.store(false, std::sync::atomic::Ordering::SeqCst);
         });
     }
+    let cfg_auto = (*rt.cfg).clone();
+    tokio::spawn(async move { maybe_autostart_gauss8d(cfg_auto).await; });
     let mut router = axum::Router::new()
         .route("/", get(|| async { Html(UI) }))
         .route("/assets/marked.js", get(|| async { js(MARKED) }))
@@ -1744,6 +1925,8 @@ pub async fn serve(
         .route("/api/config", get(get_config).post(set_config))
         .route("/api/gauss8d/status", get(gauss8d_status))
         .route("/api/gauss8d/park", post(gauss8d_park))
+        .route("/api/gauss8d/start", post(gauss8d_start))
+        .route("/api/gauss8d/stop", post(gauss8d_stop))
         .route("/api/ps", get(ps))
         .route("/api/status", get(status))
         .route("/api/models/load", post(load_model))

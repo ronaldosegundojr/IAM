@@ -49,6 +49,18 @@ pub struct Gauss8dCfg {
     /// Um preset de modelo com `presence_penalty` explícito tem prioridade.
     #[serde(default = "gauss8d_presence")]
     pub presence_penalty: f32,
+    /// Edição do engram a iniciar: `none` (Zero-Engram) ou `full` (Full-Engram).
+    #[serde(default = "gauss8d_engram")]
+    pub engram: String,
+    /// Inicia o runner automaticamente quando o servidor web do IAM sobe.
+    #[serde(default)]
+    pub auto_start: bool,
+    /// Comando de shell para iniciar o runner. Placeholders: {max_seq_len}, {engram}.
+    #[serde(default)]
+    pub start_command: String,
+    /// Comando de shell para parar o runner.
+    #[serde(default)]
+    pub stop_command: String,
 }
 
 impl Default for Gauss8dCfg {
@@ -60,6 +72,10 @@ impl Default for Gauss8dCfg {
             model: gauss8d_model(),
             context_length: gauss8d_ctx(),
             presence_penalty: gauss8d_presence(),
+            engram: gauss8d_engram(),
+            auto_start: false,
+            start_command: String::new(),
+            stop_command: String::new(),
         }
     }
 }
@@ -85,6 +101,12 @@ impl Gauss8dCfg {
         self.model = self.model.trim().to_string();
         self.context_length = self.context_length.clamp(1024, 1_000_000);
         self.presence_penalty = self.presence_penalty.clamp(-2.0, 2.0);
+        self.engram = self.engram.trim().to_lowercase();
+        if self.engram != "full" {
+            self.engram = "none".into();
+        }
+        self.start_command = self.start_command.trim().to_string();
+        self.stop_command = self.stop_command.trim().to_string();
     }
 }
 
@@ -102,6 +124,9 @@ fn gauss8d_ctx() -> usize {
 }
 fn gauss8d_presence() -> f32 {
     1.0
+}
+fn gauss8d_engram() -> String {
+    "none".into()
 }
 
 /// Modo Uncensored: atalho de pré-prompt + par de modelos para alternar entre

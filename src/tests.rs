@@ -353,6 +353,10 @@ mod gauss8d {
         let cfg = Config::default();
         assert_eq!(cfg.gauss8d.context_length, 131_072);
         assert_eq!(cfg.gauss8d.presence_penalty, 1.0);
+        assert_eq!(cfg.gauss8d.engram, "none");
+        assert!(!cfg.gauss8d.auto_start);
+        assert!(cfg.gauss8d.start_command.is_empty());
+        assert!(cfg.gauss8d.stop_command.is_empty());
         assert_eq!(cfg.context_for("invram-g8d-local", "gauss8d"), 131_072);
         assert_eq!(
             cfg.presence_penalty_for("invram-g8d-local", "gauss8d"),
@@ -367,6 +371,18 @@ mod gauss8d {
         assert_eq!(p.presence_penalty, Some(1.0));
         let p = GenParams::for_model_with_provider(&cfg, "outro-modelo", "lmstudio");
         assert_eq!(p.presence_penalty, None);
+    }
+
+    #[test]
+    fn comando_do_runner_troca_placeholders() {
+        let mut cfg = Config::default();
+        cfg.gauss8d.context_length = 500_000;
+        cfg.gauss8d.engram = "full".into();
+        let out = crate::server::expand_gauss8d_command(
+            "iniciar.ps1 -Engram {engram} -MaxSeqLen {max_seq_len} -Ctx {context_length}",
+            &cfg.gauss8d,
+        );
+        assert_eq!(out, "iniciar.ps1 -Engram full -MaxSeqLen 500000 -Ctx 500000");
     }
 
     #[test]

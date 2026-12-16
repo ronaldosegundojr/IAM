@@ -17,6 +17,7 @@ param(
     [double]$PresencePenalty = 1.0,
     [int]$Port = 8088,
     [string]$HostAddr = "127.0.0.1",
+    [int]$ParkIdleSeconds = 300,
     [switch]$NoPark,
     [switch]$NoThink
 )
@@ -30,6 +31,9 @@ if ($PresencePenalty -lt -2 -or $PresencePenalty -gt 2) {
 }
 if ($Port -lt 1 -or $Port -gt 65535) {
     throw "Porta inválida."
+}
+if ($ParkIdleSeconds -lt 0) {
+    throw "ParkIdleSeconds não pode ser negativo."
 }
 # Caminho Windows (ex.: H:\Gauss8D\zero-engram) vira /mnt/h/Gauss8D/zero-engram no WSL.
 if ($ModelDir -match '^([A-Za-z]):[\\/](.*)$') {
@@ -59,7 +63,7 @@ $parts = @(
     "--ram-budget", "auto"
 )
 if ($Engram -ne "auto") { $parts += @("--engram", $Engram) }
-if ($NoPark) { $parts += @("--park", "none") } else { $parts += @("--park", "ram") }
+if ($NoPark) { $parts += @("--park", "none") } else { $parts += @("--park", "ram", "--park-idle-seconds", "$ParkIdleSeconds") }
 if ($NoThink) { $parts += "--no-think" }
 
 Write-Host "Iniciando Gauss8D no WSL ($Distro) em http://127.0.0.1:$Port ..." -ForegroundColor Cyan
