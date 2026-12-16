@@ -299,6 +299,8 @@ O IAM **não implementa o runtime do modelo**: ele conecta a um servidor `invram
 
 > **Requisitos e hardware.** O `invram-run` distribui binários CUDA para **Linux x86_64** (`sm_70`–`sm_120`), então no Windows é preciso usar **WSL2 ou Docker** — não há wheel nativo para Windows. Uma RTX 2060 12 GB (`sm_75`) atende ao requisito de GPU; 32 GB de RAM são suficientes para a edição Zero-Engram. A edição Full-Engram usa +10,56 GB de RAM de CPU (tabela de engram), por isso é mais confortável com 128K–256K de contexto em 32 GB ou com mais memória dedicada ao WSL. Para 1M, prefira a Zero-Engram e verifique a memória do WSL.
 
+> **GGUF não é compatível com o `invram-run`.** O runner carrega checkpoints **`.g8d`** do Gauss8D; ele não aceita arquivos `.gguf` do llama.cpp/LM Studio, e não há conversão pública suportada de GGUF para `.g8d`. Seu Qwen4 2-bit uncensored em GGUF (por exemplo, o Cloudroom) continua sendo usado normalmente pelo IAM pelo caminho `gguf:`/`llama-server`; para ter o 1M em 12 GB é preciso baixar uma das edições oficiais do Gauss8D, que são derivadas do `Qwen/Qwen4-35B-A3B` e não de fine-tunes uncensored. Com 32 GB de RAM, comece pela **Zero-Engram** (~11,2 GB de download, 0 MB de engram); a **Full-Engram** usa o mesmo tipo de checkpoint e acrescenta ~9,8 GB de engram.
+
 ### Instalação do runner (WSL2)
 
 No Windows 11, instale o `invram-run` em uma venv dentro do WSL2:
