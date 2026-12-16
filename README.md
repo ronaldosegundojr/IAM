@@ -207,7 +207,7 @@ iam --help
 | LM Studio | `-m lmstudio::qwen/qwen3-coder-30b` | Servidor local em `http://localhost:1234`; também enxerga modelos compartilhados pelo LM Link. |
 | Ollama | `-m ollama::qwen3.6` | Servidor local em `http://127.0.0.1:11434`. |
 | GGUF no disco | `-m gguf:Qwen3.6-35B-A3B-Q4_K_M` | O IAM sobe e gerencia um `llama-server` por modelo. |
-| Gauss8D (`invram-run`) | `-m gauss8d::invram-g8d-local` | Servidor local externo em `http://127.0.0.1:8088/v1`; veja [Gauss8D](#gauss8d). |
+| Gauss8D (`invram-run`) | `-m gauss8d::zero-engram` | Servidor local externo em `http://127.0.0.1:8088/v1`; o ID real aparece em Modelos; veja [Gauss8D](#gauss8d). |
 | Outra máquina (IAM Link) | `-m qwen3-coder-30b@desktop` | A inferência roda na máquina remota; as ferramentas ficam na sua. |
 | APIs pagas | `-m anthropic::claude-…`, `openai::…`, `gemini::…`, `deepseek::deepseek-chat`, `kimi::…` | Ativadas quando a variável de ambiente da chave existe. |
 
@@ -297,23 +297,33 @@ As ferramentas (arquivos, terminal, navegador) rodam na máquina onde você est�
 
 O IAM pode usar o **Qwen4-35B-A3B Gauss8D** da [InVRAM Labs](https://huggingface.co/InVRAM-Labs/Qwen4-35B-A3B-Gauss8D-12GB-1M) como um provider local opcional. É um MoE de 35B parâmetros quantizado em `.g8d` para rodar em uma única GPU de 12 GB; a model card informa contexto de até 1M tokens e desempenho de agente na faixa de 50/50 no AgentSmoke-50 (edição Full-Engram).
 
-O IAM **não implementa o runtime do modelo**: ele conecta a um servidor `invram-run` já em execução, que fala a API OpenAI (`/v1/chat/completions` e `/v1/models`) e a API Anthropic (`/v1/messages`). A integração, o liga/desliga e o status ficam em **Ajustes › Gauss8D**; o endpoint padrão é `http://127.0.0.1:8088/v1` e o modelo padrão é `invram-g8d-local`.
+O IAM **não implementa o runtime do modelo**: ele conecta a um servidor `invram-run` já em execução, que fala a API OpenAI (`/v1/chat/completions` e `/v1/models`) e a API Anthropic (`/v1/messages`). A integração, o liga/desliga e o status ficam em **Ajustes › Gauss8D**; o endpoint padrão é `http://127.0.0.1:8088/v1`. O ID do modelo é o que o runner anuncia em `/v1/models`; no `invram-run 0.2.4` com o `--model-name` padrão ele costuma ser o nome da pasta (`zero-engram` ou `full-engram`), e o IAM mostra o ID real em **Modelos**.
 
-> **Requisitos e hardware.** O `invram-run` distribui binários CUDA para **Linux x86_64** (`sm_70`–`sm_120`), então no Windows é preciso usar **WSL2 ou Docker** — não há wheel nativo para Windows. Uma RTX 2060 12 GB (`sm_75`) atende ao requisito de GPU; 32 GB de RAM são suficientes para a edição Zero-Engram. **Atenção à VRAM livre:** o boot do modelo ocupa cerca de **10,76 GiB** e o pico chega a ~11,98 GB; em Windows com o monitor ligado na GPU, o desktop e apps podem consumir 1–2 GB. Antes de testar, feche jogos/browsers com aceleração de GPU e, se possível, use a iGPU do Ryzen 5 5600G para o vídeo. A edição Full-Engram usa +10,56 GB de RAM de CPU (tabela de engram), por isso é mais confortável com 128K–256K de contexto em 32 GB ou com mais memória dedicada ao WSL. Para 1M, prefira a Zero-Engram e verifique a memória do WSL.
+> **Requisitos e hardware.** O `invram-run` distribui binários CUDA para **Linux x86_64** (`sm_70`–`sm_120`), então no Windows é preciso usar **WSL2 ou Docker** — não há wheel nativo para Windows. Uma RTX 2060 12 GB (`sm_75`) atende ao requisito de GPU; 32 GB de RAM são suficientes para a edição Zero-Engram. **Atenção à VRAM livre:** o boot do modelo ocupa cerca de **10,76 GiB** e o pico chega a ~11,98 GB; em Windows com o monitor ligado na GPU, o desktop e apps podem consumir 1–2 GB. Antes de testar, feche jogos/browsers com aceleração de GPU e, se possível, use a iGPU do Ryzen 5 5600G para o vídeo. A edição Full-Engram usa +10,56 GB de RAM de CPU (tabela de engram), por isso pede mais memória dedicada ao WSL; com 24 GB alocados ao WSL, **Zero e Full carregaram e responderam em 512K** nesta máquina (RTX 2060 12 GB, 32 GB de RAM). Para 1M, prefira a Zero-Engram e verifique a memória do WSL.
 
 > **GGUF não é compatível com o `invram-run`.** O runner carrega checkpoints **`.g8d`** do Gauss8D; ele não aceita arquivos `.gguf` do llama.cpp/LM Studio, e não há conversão pública suportada de GGUF para `.g8d`. Seu Qwen4 2-bit uncensored em GGUF (por exemplo, o Cloudroom) continua sendo usado normalmente pelo IAM pelo caminho `gguf:`/`llama-server`; para ter o 1M em 12 GB é preciso baixar uma das edições oficiais do Gauss8D, que são derivadas do `Qwen/Qwen4-35B-A3B` e não de fine-tunes uncensored. Com 32 GB de RAM, comece pela **Zero-Engram** (~11,2 GB de download, 0 MB de engram); a **Full-Engram** usa o mesmo tipo de checkpoint e acrescenta ~9,8 GB de engram.
 
 > **Por que WSL?** O `invram-run` só publica wheels Linux (`manylinux_2_28`) com kernels CUDA compilados para Linux e usa o driver NVIDIA do Windows através do WSL2. Não existe runner nativo para Windows; o Docker Desktop no Windows também roda sobre WSL2. O WSL2 enxerga os discos do Windows em `/mnt/<letra>` — por exemplo, `H:\Gauss8D\zero-engram` vira `/mnt/h/Gauss8D/zero-engram` —, então os pesos podem ficar no `H:` sem duplicar. Se o disco da distro WSL estiver ausente, é preciso recriar/reinstalar a distro ou usar Docker Desktop (que depende do WSL2).
+
+> **Se a distro WSL quebrou** (por exemplo, `ext4.vhdx` ausente, `ERROR_PATH_NOT_FOUND`): o disco daquela distro não pode ser restaurado se o arquivo não existe; os dados dela estão perdidos. O caminho mais seguro é **criar uma distro nova** sem mexer na quebrada:
+>
+> ```powershell
+> curl.exe -L -o H:\WSL\ubuntu-base-24.04.4-base-amd64.tar.gz https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.4-base-amd64.tar.gz
+> wsl --import IAM-Gauss8D H:\WSL\IAM-Gauss8D H:\WSL\ubuntu-base-24.04.4-base-amd64.tar.gz --version 2
+> wsl --set-default IAM-Gauss8D
+> ```
+>
+> Depois instale as dependências dentro dela (próxima seção; a distro importada roda como root, então use `apt-get` sem `sudo`) e passe `-Distro IAM-Gauss8D` ao `scripts/gauss8d-wsl.ps1`. A distro antiga pode ser removida depois com `wsl --unregister Ubuntu-24.04` (isso apaga o registro dela; os dados já estavam inacessíveis) ou deixada como está. Se você tem um backup/export da distro antiga, importe-o com `wsl --import`.
 
 ### Instalação do runner (WSL2)
 
 No Windows 11, instale o `invram-run` em uma venv dentro do WSL2:
 
 ```bash
-wsl -d Ubuntu-24.04
-sudo apt update && sudo apt install -y python3-venv
+wsl -d IAM-Gauss8D   # ou a sua distro (ex.: Ubuntu-24.04)
+sudo apt update && sudo apt install -y python3-venv python3-pip ca-certificates   # se root, omita sudo
 python3 -m venv ~/.venvs/invram
-~/.venvs/invram/bin/pip install -U invram-run==0.2.4
+~/.venvs/invram/bin/pip install -U invram-run==0.2.4 tiktoken xgrammar
 
 # Zero-Engram (recomendado para 32 GB): ~12 GB de download, 0 MB de engram na RAM
 ~/.venvs/invram/bin/invram-run setup --yes --engram none --model-dir ~/qwen4-12gb-1m --no-launch
@@ -321,7 +331,7 @@ python3 -m venv ~/.venvs/invram
 # Alternativa de maior qualidade (precisa de mais RAM): use --engram full no lugar de none
 ```
 
-O comando `setup` baixa e verifica o checkpoint do Hugging Face. O `--no-launch` evita iniciar o servidor antes de você definir a janela e a penalidade; o `invram-run` é Linux-only, então os comandos acima rodam dentro do WSL2 (ou de um container Linux).
+O comando `setup` baixa e verifica o checkpoint do Hugging Face. O `--no-launch` evita iniciar o servidor antes de você definir a janela e a penalidade; o `invram-run` é Linux-only, então os comandos acima rodam dentro do WSL2 (ou de um container Linux). **`tiktoken` e `xgrammar`** são necessários para o tokenizer do Qwen4; sem eles o runner falha ao carregar o modelo com `No module named 'tiktoken'`/`xgrammar`.
 
 Se os checkpoints já foram baixados (por exemplo, em `H:\Gauss8D\zero-engram` e `H:\Gauss8D\full-engram`), não é preciso rodar `setup` de novo: basta apontar `--model` para a pasta. No WSL2, os caminhos são `/mnt/h/Gauss8D/zero-engram` e `/mnt/h/Gauss8D/full-engram`; o lançador aceita o caminho do Windows e faz a conversão.
 
@@ -330,26 +340,28 @@ Se os checkpoints já foram baixados (por exemplo, em `H:\Gauss8D\zero-engram` e
 No Windows, use o lançador incluído no repositório (ele já passa `--presence-penalty 1.0`, a janela e os flags de anti-loop):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1
-# exemplos:
-powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -Engram full -MaxSeqLen 262144
-powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -Engram none -MaxSeqLen 1000000
-# pesos no H: (o lançador converte para /mnt/h/...):
-powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -ModelDir 'H:\Gauss8D\zero-engram' -Engram none
-powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -ModelDir 'H:\Gauss8D\full-engram' -Engram full
+powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -Distro IAM-Gauss8D -ModelDir 'H:\Gauss8D\zero-engram' -Engram none -MaxSeqLen 524288
+# Full-Engram (use 24 GB de RAM no WSL; veja .wslconfig abaixo):
+powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -Distro IAM-Gauss8D -ModelDir 'H:\Gauss8D\full-engram' -Engram full -MaxSeqLen 524288
+# janelas maiores (teste depois de liberar VRAM):
+powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -Distro IAM-Gauss8D -ModelDir 'H:\Gauss8D\zero-engram' -Engram none -MaxSeqLen 786432
+# 1M:
+powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -Distro IAM-Gauss8D -ModelDir 'H:\Gauss8D\zero-engram' -Engram none -MaxSeqLen 1000000
 ```
+
+Se a sua distro se chama `Ubuntu-24.04` (padrão do script), omita `-Distro`. O lançador converte caminhos `H:\...` para `/mnt/h/...`; o script `scripts/gauss8d-wsl.ps1` usa 128K como padrão de `-MaxSeqLen`, então passe `-MaxSeqLen 524288` (ou o valor desejado) para 512K.
 
 Dentro do WSL2, o comando equivalente é:
 
 ```bash
 ~/.venvs/invram/bin/invram-run serve \
-  --model ~/qwen4-12gb-1m --model-name invram-g8d-local --engram none \
+  --model /mnt/h/Gauss8D/zero-engram --engram none \
   --host 127.0.0.1 --port 8088 \
-  --max-seq-len 131072 --presence-penalty 1.0 \
+  --max-seq-len 524288 --presence-penalty 1.0 \
   --loop-escape rollback --park ram --ram-budget auto
 ```
 
-**Atenção ao `--max-seq-len`:** o padrão do `invram-run serve` é `8192`; o setup não altera isso. Para usar mais contexto, inicie o servidor com a janela desejada (128K = `131072`, 256K = `262144`, 1M = `1000000`). O `scripts/gauss8d-wsl.ps1` e o IAM usam **128K** como padrão seguro. O IAM lê `/health`, usa a janela efetiva do runner e avisa se ela for menor que a configurada.
+**Atenção ao `--max-seq-len`:** o padrão do `invram-run serve` é `8192`; o setup não altera isso. Para usar mais contexto, inicie o servidor com a janela desejada (128K = `131072`, 512K = `524288`, 768K = `786432`, 1M = `1000000`). O script e o IAM usam **128K** como padrão seguro; nesta máquina, **512K** carregou e respondeu nas duas edições com 24 GB de WSL. O IAM lê `/health`, usa a janela efetiva do runner e avisa se ela for menor que a configurada.
 
 Verifique a saúde do endpoint com `curl http://127.0.0.1:8088/health`. Se o Windows não enxergar o `127.0.0.1:8088` do WSL2, use `-HostAddr 0.0.0.0` no lançador (e mantenha a porta restrita à rede local). Com Docker Desktop, use a imagem do repositório `invram-run`, publique a porta 8088 (`-p 8088:8088`), passe `--gpus all` e os mesmos flags de `serve`.
 
@@ -357,7 +369,7 @@ Verifique a saúde do endpoint com `curl http://127.0.0.1:8088/health`. Se o Win
 
 1. Inicie o `invram-run` e deixe-o rodando.
 2. Em **Ajustes › Gauss8D**, ligue **Usar Gauss8D**. A URL, o ID do modelo, a janela e a penalidade já vêm preenchidos com os padrões; clique em **Verificar conexão** para ver modelo, `max_seq_len`, `presence_penalty`, modo de loop-escape e se a GPU está em park.
-3. Em **Modelos**, o modelo aparece como `gauss8d::invram-g8d-local`; selecione-o no chat (ou defina como modelo padrão).
+3. Em **Modelos**, o modelo aparece com o ID anunciado pelo runner (no `invram-run 0.2.4`, normalmente `gauss8d::zero-engram` ou `gauss8d::full-engram`); selecione-o no chat (ou defina como modelo padrão). O atalho **Uncensored 1M** escolhe automaticamente o modelo `gauss8d::` que estiver online.
 
 O mesmo ajuste pode ser feito em `~/.iam/config.toml`:
 
@@ -366,8 +378,8 @@ O mesmo ajuste pode ser feito em `~/.iam/config.toml`:
 enabled = true
 base_url = "http://127.0.0.1:8088/v1"
 api_key = "invram-local"
-model = "invram-g8d-local"
-context_length = 131072   # precisa bater com o --max-seq-len do runner
+model = "zero-engram"      # ID anunciado pelo runner em /v1/models
+context_length = 524288    # precisa bater com o --max-seq-len do runner
 presence_penalty = 1.0
 ```
 
@@ -382,11 +394,12 @@ presence_penalty = 1.0
 
 ### Contexto e memória na prática
 
-- O modelo oferece **até 1M tokens** de contexto; o **IAM usa 128K por padrão** para o Gauss8D (independente da janela global dos outros modelos) e aceita ajuste até 1M em Ajustes › Gauss8D.
+- O modelo oferece **até 1M tokens** de contexto; o **IAM usa 128K por padrão** para o Gauss8D (independente da janela global dos outros modelos) e aceita ajuste até 1M em Ajustes › Gauss8D. Nesta máquina, **512K** (`524288`) foi testado nas edições Zero e Full; **768K** (`786432`) é um próximo passo razoável se houver VRAM livre, e 1M fica no limite dos 12 GB.
 - Em GPUs de 12 GB, o espaço livre importa mais que o total: o boot usa ~10,76 GiB e, em ~1M, o consumo chega a ~11,98 GB. No Windows, o desktop/Shell/Steam já podem ocupar 1–2 GB da RTX; feche apps de GPU ou use a iGPU para o vídeo antes de iniciar o runner, senão o carregamento pode falhar por falta de VRAM.
-- O `invram-run` informa queda de desempenho em contextos muito longos: em uma RTX 3060 12 GB, o preenchimento de ~1M tokens levou cerca de 31 minutos, com pico de ~14,5 GiB de RAM na edição Zero-Engram. Uma RTX 2060 é mais lenta; use 128K–256K no dia a dia e reserve 1M para tarefas em que valha a pena esperar.
+- O `invram-run` informa queda de desempenho em contextos muito longos: em uma RTX 3060 12 GB, o preenchimento de ~1M tokens levou cerca de 31 minutos, com pico de ~14,5 GiB de RAM na edição Zero-Engram. Uma RTX 2060 é mais lenta; no dia a dia use 128K–256K e, para tarefas longas, 512K–768K; reserve 1M para quando valer a pena esperar.
 - A edição **Full-Engram** melhora qualidade (AgentSmoke-50 50/50 e GPQA-Diamond 58,1%, contra 45/50 e 50,5% da Zero-Engram, segundo a model card), mas soma 10,56 GB de RAM de CPU. Em um PC com 32 GB e WSL, monitore a memória; se o WSL estiver limitado a 16 GB, comece pela Zero-Engram.
 - Para testar a Full-Engram em 32 GB, considere liberar ~24 GB para o WSL em `%USERPROFILE%\.wslconfig` (`[wsl2]` / `memory=24GB`), deixando o restante para o Windows; a Zero-Engram em 1M também fica mais confortável com essa margem.
+- A opção **Liberar VRAM ao alternar** do Modo Uncensored usa *park*: libera a VRAM, mas mantém os pesos do Gauss8D na RAM. Com Full-Engram isso pode ocupar ~20 GB de RAM; para alternar com o Cloudroom em 32 GB, prefira a Zero-Engram ou pare o runner antes de carregar o Cloudroom.
 - A janela do runner e a do IAM precisam estar alinhadas. O IAM mostra a diferença no status e limita o contexto à janela efetiva do runner; ainda assim, reinicie o runner com `--max-seq-len` maior se quiser aproveitar mais contexto.
 
 ### Licenças
@@ -401,7 +414,7 @@ Configure em **Ajustes › Modo Uncensored**:
 
 - **Ativar Modo Uncensored** — mostra o seletor na barra do chat.
 - **Modelo do atalho Uncensored** — normalmente o seu GGUF uncensored (ex.: `gguf:davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF/Qwen4-35B-A3B-Cloudroom-2bit`).
-- **Modelo do atalho Uncensored 1M** — o Gauss8D (ex.: `gauss8d::invram-g8d-local`).
+- **Modelo do atalho Uncensored 1M** — o Gauss8D (ex.: `gauss8d::zero-engram`); o atalho usa o modelo `gauss8d::` que estiver online, então funciona também quando você troca para `full-engram`.
 - **Pré-prompt do modo** — por padrão `uncensored`.
 - **Liberar VRAM ao alternar** — recomendado em GPUs de 12 GB: ao entrar em `Uncensored 1M`, descarrega o GGUF configurado como chat; ao voltar para `Uncensored` (ou `Normal` saindo do 1M), pede ao runner para colocar o Gauss8D em park. O runner acorda na próxima requisição.
 
@@ -414,7 +427,7 @@ Equivalente em `~/.iam/config.toml`:
 enabled = true
 prompt = "uncensored"
 chat_model = "gguf:davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF/Qwen4-35B-A3B-Cloudroom-2bit"
-agent_model = "gauss8d::invram-g8d-local"
+agent_model = "gauss8d::zero-engram"
 free_vram_on_switch = true
 ```
 

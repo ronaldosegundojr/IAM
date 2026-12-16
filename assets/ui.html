@@ -593,7 +593,7 @@ $('#uncSeg').onclick=e=>{const b=e.target.closest('button');if(b)applyUnc(b.data
 
 /* ===================== Modo Uncensored (atalho de modelo + pré-prompt) ===================== */
 function uncCfg(){const u=S.cfg?.uncensored||{};return {enabled:!!u.enabled,prompt:u.prompt||'uncensored',chat:u.chat_model||'',agent:u.agent_model||'',free:!!u.free_vram_on_switch};}
-function uncState(){const u=uncCfg();const p=$('#prompt')?.value||'';if(p!==u.prompt)return 'off';if(S.model&&S.model===u.chat)return 'chat';if(S.model&&S.model===u.agent)return 'agent';return 'off';}
+function uncState(){const u=uncCfg();const p=$('#prompt')?.value||'';if(p!==u.prompt)return 'off';if(S.model&&S.model===u.chat)return 'chat';if(S.model&&(S.model===u.agent||(u.agent.startsWith('gauss8d::')&&S.model.startsWith('gauss8d::'))))return 'agent';return 'off';}
 function renderUncSeg(){const seg=$('#uncSeg');if(!seg)return;const u=uncCfg();const show=u.enabled&&(u.chat||u.agent);seg.style.display=show?'':'none';if(!show)return;const st=uncState();$$('#uncSeg button').forEach(b=>b.classList.toggle('on',b.dataset.u===st));}
 function uncModelOpts(v){const list=S.models||[];const seen=new Set();let h='<option value="">(não configurado)</option>';for(const m of list){if(seen.has(m.spec))continue;seen.add(m.spec);h+=`<option value="${esc(m.spec)}" ${m.spec===v?'selected':''}>${esc(modelLabel(m.spec))} — ${esc(m.provider)}</option>`;}if(v&&!seen.has(v))h+=`<option value="${esc(v)}" selected>${esc(modelLabel(v))}${list.length?' (offline)':''}</option>`;return h;}
 function uncPromptOpts(v){const list=S.cfg?.prompts||[];let h='';for(const p of list)h+=`<option value="${esc(p.name)}" ${p.name===v?'selected':''} title="${esc(p.description||'')}">${esc(p.name)}</option>`;if(v&&!list.some(p=>p.name===v))h+=`<option value="${esc(v)}" selected>${esc(v)} (não encontrado)</option>`;return h;}
@@ -610,7 +610,9 @@ async function applyUnc(mode){const u=uncCfg();const ps=$('#prompt');const st=un
     else{const d=S.cfg?.system_prompt||'padrao';if([...ps.options].some(o=>o.value===d)){ps.value=d;localStorage.setItem('iam.prompt',d);}}
     renderUncSeg();return;
   }
-  const target=mode==='chat'?u.chat:u.agent;if(!target){toast('Configure o modelo em Ajustes › Modo Uncensored','err');return;}
+  let target=mode==='chat'?u.chat:u.agent;
+  if(mode==='agent'&&target.startsWith('gauss8d::')){const gm=(S.models||[]).find(m=>m.spec.startsWith('gauss8d::'));if(gm)target=gm.spec;}
+  if(!target){toast('Configure o modelo em Ajustes › Modo Uncensored','err');return;}
   if(uncState()==='off'){try{localStorage.setItem('iam.unc.prev',JSON.stringify({model:S.model,prompt:ps.value}))}catch(e){}}
   if([...ps.options].some(o=>o.value===u.prompt)){ps.value=u.prompt;localStorage.setItem('iam.prompt',u.prompt);}else{toast('Pré-prompt "'+u.prompt+'" não encontrado; adicione-o em ~/.iam/prompts','err');}
   S.model=target;localStorage.setItem('iam.model',S.model);renderModelBtn();renderVisBtn();
