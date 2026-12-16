@@ -182,6 +182,7 @@ header.top{display:flex;align-items:center;gap:10px;padding:12px 20px;border-bot
 .act{margin:8px 0;border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden}
 .act>summary{display:flex;align-items:center;gap:8px;padding:8px 12px;cursor:pointer;list-style:none;font-size:13px;color:var(--muted)}.act>summary::-webkit-details-marker{display:none}
 .act>summary .al{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.act>summary .at{font-size:11.5px;color:var(--dim)}.act[open]>summary svg:last-child{transform:rotate(180deg)}
+.act.warn{border-color:var(--warn)}.act.warn>summary{color:var(--warn)}.act>summary .at{max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.arow.warnrow{color:var(--warn);background:rgba(255,190,90,.07)}
 .act.run>summary{color:var(--text)}.act .rows{border-top:1px solid var(--border);padding:2px 0}
 .act .tool{margin:0;border:0;border-radius:0;background:none;border-bottom:1px solid var(--border)}.act .tool:last-child{border-bottom:0}
 .act .tool summary{padding:6px 12px;gap:8px}.act .tool .ic{width:20px;height:20px;border-radius:6px;background:none;color:var(--dim)}.act .tool.run .ic{color:var(--acc)}.act .tool.err .ic{color:var(--err)}
@@ -699,7 +700,7 @@ $('#sessions').onclick=async e=>{const it=e.target.closest('.sess');if(!it)retur
   /* trocar de conversa durante uma resposta misturaria os eventos da resposta atual na conversa nova */
   if(S.busy){toast('Há uma resposta em andamento nesta conversa. Pare-a (Parar/Esc) para abrir outra.','info',5000);return}
   S.session=id;S.userNavigated=true;saveSessionId(id);await openSession(id);loadSessions();ctxRefresh();renderVisBtn();setMode(modeFor(id),true);$('#side').classList.remove('open')};
-async function openSession(id){const log=$('#log');log.innerHTML='';S.folders=null;renderFldBtn();const s=await j('/api/session/'+id);setChatTitle(s.title||'');S.notebooks=s.notebooks||[];renderNbChips();loadFolders();
+async function openSession(id){const log=$('#log');log.innerHTML='';S.folders=null;renderFldBtn();const s=await j('/api/session/'+id);if(S.session!==id)return;setChatTitle(s.title||'');S.notebooks=s.notebooks||[];renderNbChips();loadFolders();
   let ui=0;for(const m of s.messages){if(m.role==='user'){const txt=stripNb((m.content||'').split('\n\n[Imagem')[0]);addUser(txt,[],ui++)}
     else if(m.role==='assistant'){const prev=$('#log').lastElementChild;const b=(prev&&prev.classList.contains('msg')&&!prev.classList.contains('user')&&prev.querySelector('.body')._act&&!prev.querySelector('.body')._act._closed)?prev.querySelector('.body'):addAsst();S.cur=b;
       for(const c of (m.tool_calls||[])){const card=toolCard(c.id,c.function.name,c.function.arguments,'main');S.histTools=S.histTools||{};S.histTools[c.id]=card}
@@ -869,10 +870,11 @@ document.addEventListener('mouseover',e=>{const av=e.target.closest('.av.pet');i
 document.addEventListener('input',e=>{if(e.target.id!=='input'||S.busy)return;const b=petActive();if(b&&['idle','sleep','look'].includes(b._pet.state))petSet(b,'watch')});
 /* métricas ao vivo de cada chamada ao modelo */
 function liveStats(box,ev){let el=box.querySelector(':scope > .live');if(!el){el=document.createElement('div');el.className='live'}box.appendChild(el);
-  const ph={prompt:'lendo o pedido',thinking:'pensando',writing:'escrevendo',tool:'preparando ferramenta'}[ev.phase]||ev.phase;
+  const ph={prompt:'lendo o prompt do passo',thinking:'pensando',writing:'escrevendo a resposta',tool:'executando ferramenta'}[ev.phase]||ev.phase;
+  actSetPhase(box,ev.phase);
   if(ev.phase==='prompt')petSet(box,'prompt');else if(ev.phase==='tool'&&!box._pet?.state?.match(/term|web|read|pen|download|vision|book|team/))petSet(box,'tool');
   let h=`<span>⏱ <b>${fmtDur(ev.elapsed_ms)}</b></span><span>${esc(ph)}</span>`;
-  if(ev.prompt_total){const done=ev.prompt_done,tot=ev.prompt_total,pc=tot?done/tot:0;h+=`<span class="pb" title="prompt: ${done} de ${tot} tokens (${ev.prompt_cache} reaproveitados do cache)"><i style="width:${Math.round(pc*100)}%"></i></span><span>prompt <b>${kfmt(done)}/${kfmt(tot)}</b> (${Math.round(pc*100)}%)${ev.prompt_cache?` · cache ${kfmt(ev.prompt_cache)}`:''}</span>`}
+  if(ev.prompt_total){const done=ev.prompt_done,tot=ev.prompt_total,pc=tot?done/tot:0;h+=`<span class="pb" title="prompt DESTE passo: ${done} de ${tot} tokens (${ev.prompt_cache} reaproveitados do cache). Isto não é o limite de contexto — veja o medidor de contexto."><i style="width:${Math.round(pc*100)}%"></i></span><span title="tokens processados nesta chamada ao modelo; o contexto acumulado é o medidor à parte">prompt do passo <b>${kfmt(done)}/${kfmt(tot)}</b> (${Math.round(pc*100)}%)${ev.prompt_cache?` · cache ${kfmt(ev.prompt_cache)}`:''}</span>`}
   if(ev.gen_tokens)h+=`<span>gerados <b>~${kfmt(ev.gen_tokens)}</b> tokens</span>`;
   if(ev.tps)h+=`<span><b>${ev.tps.toFixed(1)}</b> tok/s</span>`;
   if(ev.think_ms)h+=`<span>pensando <b>${fmtDur(ev.think_ms)}</b></span>`;
@@ -894,30 +896,49 @@ function toolInfo(name,a){
   if(name==='browser'||name==='desktop')sub=[a.action,a.url||a.text||a.keys||a.title||(a.index!=null?'#'+a.index:'')].filter(Boolean).join(' ');
   if(name==='bash'&&a.description)sub=a.description+' · '+a.command;
   return [d[0],d[1],d[2],String(sub)]}
-/* bloco de atividade: agrupa as etapas seguidas, como o Claude */
+/* bloco de atividade: agrupa chamadas ao modelo e ferramentas, como o Claude.
+   O resumo fica sempre visível; os detalhes abrem/fecham no clique. */
+function actPhaseLabel(phase){return {prompt:'Lendo o prompt do passo…',thinking:'Pensando…',writing:'Escrevendo a resposta…',tool:'Preparando uma ferramenta…',ask:'Aguardando sua resposta…',compact:'Compactando o histórico…',stopped:'Interrompido'}[phase]||'Trabalhando…'}
+function actCounts(g){const c=g._calls||0,n=g._n||0,out=[];if(g._loop)out.push('⚠ possível repetição');if(c)out.push(`${c} chamada${c>1?'s':''} ao modelo`);if(n)out.push(`${n} ferramenta${n>1?'s':''}`);return out.join(' · ')}
+function actMeta(g){const m=actCounts(g);return (m?m+' · ':'')+fmtDur(Date.now()-g._t0)}
+function actRunningLabel(g){const run=[...g.querySelectorAll('.tool.run')].pop();if(run)return run._sub?`${run._run} · ${run._sub}`:run._run;return actPhaseLabel(g._phase||'')}
+function actSetPhase(box,phase){const g=box?._act;if(!g||g._closed)return;g._phase=phase;actLabel(g)}
 function actGroup(box){let g=box._act;if(!g||g._closed){g=document.createElement('details');g.className='act run';
-    g.innerHTML=`<summary><span class="spin"></span><span class="al">Trabalhando…</span><span class="spacer"></span><span class="at"></span>${ic('chev','width:14px;height:14px')}</summary><div class="rows"></div>`;
-    g._t0=Date.now();g._n=0;box.appendChild(g);box._act=g;g._iv=setInterval(()=>actTick(g),1000)}return g}
-function actTick(g){if(g._closed)return;g.querySelector('summary .at').textContent=fmtDur(Date.now()-g._t0);
+    g.innerHTML=`<summary title="Clique para expandir ou recolher os detalhes do que o agente está fazendo"><span class="spin"></span><span class="al">Trabalhando…</span><span class="spacer"></span><span class="at"></span>${ic('chev','width:14px;height:14px')}</summary><div class="rows"></div>`;
+    g._t0=Date.now();g._n=0;g._calls=0;g._sig={};g._path={};g._loop='';g._phase='';g.open=false;box.appendChild(g);box._act=g;g._iv=setInterval(()=>actTick(g),1000)}return g}
+function actTick(g){if(g._closed)return;const at=g.querySelector('summary .at');if(at)at.textContent=actMeta(g);
   g.querySelectorAll('.tool.run').forEach(d=>{const s=d.querySelector('.st .el');if(s)s.textContent=fmtDur(Date.now()-d._t0)})}
-function actLabel(g){const run=[...g.querySelectorAll('.tool.run')].pop();g.querySelector('summary .al').textContent=run?run._run:(g._n?`${g._n} etapa${g._n>1?'s':''}…`:'Trabalhando…')}
-function actClose(box){const g=box?._act;if(!g||g._closed)return;g._closed=true;clearInterval(g._iv);g.classList.remove('run');
-  const errs=g.querySelectorAll('.tool.err').length,n=g._n;
-  if(!n){g.remove();return}
-  g.querySelector('summary').innerHTML=`${ic(errs?'alert':'check','width:14px;height:14px;color:var('+(errs?'--warn':'--ok')+')')}<span class="al">${n===1?esc(g.querySelector('.tool')?._done||'1 etapa'):n+' etapas'}${errs?` · ${errs} com erro`:''}</span><span class="spacer"></span><span class="at">${fmtDur(Date.now()-g._t0)}</span>${ic('chev','width:14px;height:14px')}`}
+function actLabel(g){if(!g||g._closed)return;const al=g.querySelector('summary .al'),at=g.querySelector('summary .at');if(al)al.textContent=actRunningLabel(g);if(at)at.textContent=actMeta(g);g.classList.toggle('warn',!!g._loop)}
+function actClose(box,stopped){const g=box?._act;if(!g||g._closed)return;g._closed=true;clearInterval(g._iv);g.classList.remove('run');
+  const errs=g.querySelectorAll('.tool.err').length,n=g._n||0,calls=g._calls||0,loop=g._loop,hadErr=!!box?._error;
+  if(!n&&!calls&&!errs&&!g.querySelector('.arow')){g.remove();return}
+  let icon='check',color='--ok',label;
+  if(stopped){icon='stop';color='--warn';label='Interrompido'}
+  else if(errs||loop||hadErr){icon='alert';color='--warn';label=errs?(n?`${n} etapa${n>1?'s':''} · ${errs} com erro`:`${errs} com erro`):(loop?(n?`${n} etapa${n>1?'s':''} · repetição`:'Resposta com repetição'):(n?`${n} etapa${n>1?'s':''} · erro`:'Erro'))}
+  else if(n)label=`${n} etapa${n>1?'s':''}`;
+  else label=calls<=1?'Resposta direta':`Resposta em ${calls} chamadas`;
+  g.querySelector('summary').innerHTML=`${ic(icon,'width:14px;height:14px;color:var('+color+')')}<span class="al">${esc(label)}</span><span class="spacer"></span><span class="at">${esc(actMeta(g))}</span>${ic('chev','width:14px;height:14px')}`;
+  g.classList.toggle('warn',!!loop||!!errs||hadErr);if(loop||errs||hadErr)g.open=true}
 function actInfo(box,msg){const g=box._act;if(g&&!g._closed){g.querySelector('.rows').insertAdjacentHTML('beforeend',`<div class="arow">${esc(msg)}</div>`);return true}return false}
 function toolCard(id,name,args,agent){const box=S.cur||addAsst();const g=actGroup(box);
   let a={};try{a=JSON.parse(args||'{}')}catch(e){}const [icn,run,done,sub]=toolInfo(name,a);
-  const d=document.createElement('details');d.className='tool run';d.dataset.id=id;d._t0=Date.now();d._run=run;d._done=done;
+  const d=document.createElement('details');d.className='tool run';d.dataset.id=id;d._t0=Date.now();d._run=run;d._done=done;d._sub=sub;
   d.innerHTML=`<summary><span class="ic">${ic(icn,'width:14px;height:14px')}</span><span class="tt"><b>${esc(run)}</b>${agent&&agent!=='main'?` <span class="tag p">${esc(agent)}</span>`:''}${name.startsWith('mcp__')?' <span class="tag v">MCP</span>':''}<div>${esc(sub.slice(0,220))}</div></span><span class="st"><span class="spin"></span><span class="el"></span></span></summary><div class="det"><div class="lbl">ferramenta</div><pre>${esc(name)}</pre><div class="lbl">entrada</div><pre>${esc(JSON.stringify(a,null,2).slice(0,4000))}</pre><div class="lbl">resultado</div><pre class="out">…</pre></div>`;
-  g.querySelector('.rows').appendChild(d);g._n++;actLabel(g);return d}
+  g.querySelector('.rows').appendChild(d);g._n++;
+  /* repetição: mesma chamada/argumentos, mesmo arquivo reescrito ou mesmo comando */
+  const sig=name+'\0'+args;g._sig=g._sig||{};g._sig[sig]=(g._sig[sig]||0)+1;
+  let loop='';
+  if(g._sig[sig]>=2)loop=`${name} repetida ${g._sig[sig]}x com os mesmos argumentos`;
+  if((name==='write_file'||name==='edit_file')&&a.path){const k=name+'::'+a.path;g._path=g._path||{};g._path[k]=(g._path[k]||0)+1;if(g._path[k]>=2)loop=`${name==='write_file'?'arquivo reescrito':'arquivo editado'} ${g._path[k]}x: ${a.path}`}
+  if(loop&&loop!==g._loop){g._loop=loop;g.classList.add('warn');g.querySelector('.rows').insertAdjacentHTML('beforeend',`<div class="arow warnrow">⚠ ${esc(loop)}. Se a mesma chamada se repetir 3x com o mesmo resultado, o IAM interrompe o laço.</div>`);g.open=true}
+  actLabel(g);return d}
 function finishTool(d,ev){if(!d)return;d.classList.remove('run');if(ev.is_error)d.classList.add('err');
   d.querySelector('.tt b').textContent=d._done||d._run;const g=d.closest('.act');if(g)actLabel(g);
   d.querySelector('.st').innerHTML=ev.is_error?`<span class="tag e">erro</span>`:`${ev.ms?(ev.ms>=1000?(ev.ms/1000).toFixed(1)+'s':ev.ms+'ms'):''} ${ic('check','width:14px;height:14px;color:var(--ok)')}`;
   if(S.cfg?.ui?.show_tool_output!==false)d.querySelector('.out').textContent=ev.output||'(vazio)';else d.querySelector('.out').textContent='(oculto nos ajustes)';
   if(ev.is_error){d.open=true;const g=d.closest('.act');if(g)g.open=true}
   if(!ev.is_error&&ev.output){const pv=previews(ev.output);if(pv)(d.closest('.act')||d).insertAdjacentHTML('afterend',pv)}}
-function askCard(ev){const c=document.createElement('div');c.className='card-ask';const box=S.cur||addAsst();
+function askCard(ev){const c=document.createElement('div');c.className='card-ask';const box=S.cur||addAsst();actGroup(box);actSetPhase(box,'ask');
   if(ev.type==='approval'){c.dataset.id=ev.id;const where=ev.scope?(ev.act==='edit'||ev.act==='create'?' nesta pasta':` (${ev.scope})`):'';
     c.innerHTML=`<b>${ic('alert','width:16px;height:16px;color:var(--warn);vertical-align:-3px')} ${t('allow')} <code>${esc(ev.tool)}</code>?<span class="acttag ${esc(ev.act||'')}">${esc(ev.act_label||'')}${ev.outside?' · fora da pasta':''}</span></b><div class="d">${esc(ev.detail)}</div><div class="acts"></div>${ev.wait_s?'<div class="cd"></div>':''}`;
     const opts=[['once',t('allow'),'grad','Só esta vez'],['always','Sempre'+where+' nesta conversa','',`Não pergunta de novo nesta conversa para ${ev.act_label||'isto'}${where}`],
@@ -953,13 +974,13 @@ async function send(){if(S.busy)return;const inp=$('#input');let text=inp.value.
   addUser(shown,imgs,ordinal);if(text.startsWith('/')){try{text=(await post('/api/command',{text})).text}catch(e){}}
   saveSessionId(S.session);
   if(!S.chatTitle)setChatTitle(shown);
-  S.busy=true;S.stopping=false;S.runSession=S.session;setSend();const box=addAsst();S.cur=box;let cur=null,curText='',think=null,thinkT=0,tools={},gen=0,stopped=false;const usages=[],t0=Date.now();petSet(box,'prompt');
+  S.busy=true;S.stopping=false;S.runSession=S.session;setSend();const box=addAsst();S.cur=box;actGroup(box);let cur=null,curText='',think=null,thinkT=0,tools={},gen=0,stopped=false;const usages=[],t0=Date.now();petSet(box,'prompt');
   const scroll=()=>{const l=$('#log');if(l.scrollHeight-l.scrollTop-l.clientHeight<260)l.scrollTop=l.scrollHeight};
   const fl=(S.folders&&S.folders.main&&S.folders._sid===S.session)?[S.folders.main,...(S.folders.extra||[])]:undefined;
-  let r;try{r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:S.session,message:text,model:S.model,mode:S.mode,prompt:$('#prompt').value,notebooks:S.notebooks||[],folders:fl,vision:visOn(),edit_user:editOrdinal===null?undefined:editOrdinal})})}catch(e){box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(e.message)}</div>`);S.busy=false;S.stopping=false;S.runSession=null;setSend();return}
+  let r;try{r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session:S.session,message:text,model:S.model,mode:S.mode,prompt:$('#prompt').value,notebooks:S.notebooks||[],folders:fl,vision:visOn(),edit_user:editOrdinal===null?undefined:editOrdinal})})}catch(e){box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(e.message)}</div>`);actClose(box,false);S.busy=false;S.stopping=false;S.runSession=null;setSend();return}
   const rd=r.body.getReader();const dec=new TextDecoder();let buf='';
   const handle=ev=>{switch(ev.type){
-    case 'text':petSet(box,'write');if(!cur){actClose(box);cur=document.createElement('div');box.appendChild(cur);curText=''}curText+=ev.delta;cur.replaceChildren(md(curText));if(think&&!think.dataset.done){think.dataset.done=1;think.querySelector('.lbl2').textContent=`${t('thought')} ${Math.max(1,Math.round((Date.now()-thinkT)/1000))}s`}break;
+    case 'text':petSet(box,'write');if(!cur){cur=document.createElement('div');box.appendChild(cur);curText=''}curText+=ev.delta;cur.replaceChildren(md(curText));if(think&&!think.dataset.done){think.dataset.done=1;think.querySelector('.lbl2').textContent=`${t('thought')} ${Math.max(1,Math.round((Date.now()-thinkT)/1000))}s`}break;
     case 'reasoning':petSet(box,'think');if(S.cfg?.ui?.show_reasoning===false){if(!think){think=document.createElement('div');think.className='info';think.innerHTML=`<span class="spin"></span><span class="lbl2">${t('thinking')}</span>`;box.appendChild(think);thinkT=Date.now()}break}
       if(!think){thinkT=Date.now();think=document.createElement('details');think.className='think';think.innerHTML=`<summary>${ic('brain','width:15px;height:15px;color:var(--magenta)')}<span class="lbl2">${t('thinking')}</span></summary><div class="tx"></div>`;box.appendChild(think);cur=null}
       think.querySelector('.tx').textContent+=ev.delta;break;
@@ -967,17 +988,18 @@ async function send(){if(S.busy)return;const inp=$('#input');let text=inp.value.
     case 'tool_end':finishTool(tools[ev.id],ev);if(!ev.is_error){const dp=docFromOutput(ev.name,ev.output);if(dp)openDoc(dp)}break;
     case 'progress':{petSet(box,'load');let p=box.querySelector('.ldp');if(!p){p=document.createElement('div');p.className='ldp tool';p.style.padding='10px 12px';box.appendChild(p)}
       p.innerHTML=`<div class="lb"><span class="dot load"></span><b>${esc(modelLabel(ev.label))}</b><span class="ph">${esc(ev.phase)}</span><span class="spacer"></span>${Math.round(ev.pct*100)}%</div><div class="pbar"><i style="width:${Math.max(2,ev.pct*100)}%"></i></div>`;if(ev.pct>=1)setTimeout(()=>p.remove(),800);break}
-    case 'info':if(/compact/i.test(ev.message))petSet(box,'squish');if(/interrompida/i.test(ev.message)){stopped=true;petSet(box,'stop')}if(!actInfo(box,ev.message))box.insertAdjacentHTML('beforeend',`<div class="info"> ${esc(ev.message)}</div>`);break;
+    case 'info':if(/compact/i.test(ev.message)){petSet(box,'squish');actSetPhase(box,'compact')}if(/interrompida/i.test(ev.message)){stopped=true;petSet(box,'stop');actSetPhase(box,'stopped')}if(!actInfo(box,ev.message))box.insertAdjacentHTML('beforeend',`<div class="info"> ${esc(ev.message)}</div>`);break;
     case 'usage':{usages.push(ev);gen+=ev.completion_tokens;const tot=ev.prompt_tokens+ev.completion_tokens;const p=ev.context_window?tot/ev.context_window:0;S.lastTps=ev.tokens_per_sec;
-      showCtx(tot,ev.context_window);const tp=$('#tps');tp.style.display='';tp.querySelector('span').textContent=`${ev.tokens_per_sec.toFixed(1)} tok/s`+(ev.draft_accepted!=null?` · draft ${ev.draft_accepted}`:'');break}
-    case 'error':petSet(box,'err');box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(ev.message)}</div>`);break;
+      showCtx(tot,ev.context_window);const tp=$('#tps');tp.style.display='';tp.querySelector('span').textContent=`${ev.tokens_per_sec.toFixed(1)} tok/s`+(ev.draft_accepted!=null?` · draft ${ev.draft_accepted}`:'');
+      const g=box._act;if(g&&!g._closed){g._calls=(g._calls||0)+1;g.querySelector('.rows').insertAdjacentHTML('beforeend',`<div class="arow">Chamada ${g._calls} ao modelo · prompt ${kfmt(ev.prompt_tokens)} tokens${ev.cached_tokens?` (cache ${kfmt(ev.cached_tokens)})`:''} · gerados ~${kfmt(ev.completion_tokens)} · ${ev.tokens_per_sec.toFixed(1)} tok/s${ev.context_window?` · contexto ${Math.round(tot*100/ev.context_window)}%`:''}</div>`);actLabel(g)}break}
+    case 'error':petSet(box,'err');box._error=true;box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(ev.message)}</div>`);break;
     case 'approval':case 'question':askCard(ev);break
     case 'folders':S.folders={...(S.folders||{}),main:ev.main,extra:ev.extra,_sid:S.session};renderFldBtn();box.insertAdjacentHTML('beforeend',`<div class="info">${ic('folder','width:13px;height:13px')} pasta principal: ${esc(ev.main)}${ev.extra.length?' · extras: '+ev.extra.map(esc).join(', '):''}</div>`);break
     case 'approval_timeout':{const c=document.querySelector(`.card-ask[data-id="${ev.id}"]`);if(c){clearInterval(c._iv);c.innerHTML=`<span class="info">${ic('x','width:14px;height:14px')} Sem resposta: negado automaticamente, o agente seguiu sem esta ação.</span>`}petSet(box,'shrug');break}
     case 'stats':liveStats(box,ev);break}
     scroll()};
   try{while(true){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;while((i=buf.indexOf('\n\n'))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);for(const line of chunk.split('\n'))if(line.startsWith('data:'))try{handle(JSON.parse(line.slice(5)))}catch(e){}}}}catch(e){box.insertAdjacentHTML('beforeend',`<div class="errbox">conexão interrompida: ${esc(e.message)}</div>`)}
-  actClose(box);if(cur)cur.insertAdjacentHTML('beforeend',previews(curText));
+  actClose(box,stopped);if(cur)cur.insertAdjacentHTML('beforeend',previews(curText));
   box.querySelector('.live')?.remove();turnSummary(box,usages,Date.now()-t0);
   if(stopped)petSet(box,'stop');else if(box._pet?.state!=='err')petSet(box,'done');
   if(!box.children.length)box.insertAdjacentHTML('beforeend','<div class="info">(sem resposta)</div>');
@@ -1662,8 +1684,13 @@ function permRows(a){const K=[['edit','Editar arquivos da pasta','allow'],['exec
   try{S.res=await j('/api/resources')}catch(e){}
   await pollStatus();await loadModels();
   const ss=await loadSessions();
-  if(!S.userNavigated&&ss.length&&!ss.find(s=>s.id===S.session)){S.session=ss[0].id;saveSessionId(S.session)}
-  await openSession(S.session); loadFolders(); inp.focus()})();
+  /* Se o usuário já clicou em Nova conversa ou abriu outra sessão enquanto a página
+     carregava, não reabra nada: isso apagaria a conversa que ele acabou de iniciar. */
+  if(!S.userNavigated){
+    if(ss.length&&!ss.find(s=>s.id===S.session)){S.session=ss[0].id;saveSessionId(S.session)}
+    await openSession(S.session);
+  }
+  loadFolders(); inp.focus()})();
 </script>
 </body>
 </html>
