@@ -25,6 +25,7 @@ Ele usa o mesmo formato de skills, agentes, comandos, plugins e MCP do Claude Co
 - [Primeiros passos](#primeiros-passos)
 - [Modelos e provedores](#modelos-e-provedores)
 - [Gauss8D](#gauss8d)
+- [Modo Uncensored](#modo-uncensored)
 - [Interface web](#interface-web)
 - [Agente, ferramentas e permissões](#agente-ferramentas-e-permissões)
 - [Documentos, planilhas e diagramas](#documentos-planilhas-e-diagramas)
@@ -51,6 +52,7 @@ O IAM foi feito para quem quer um agente de IA **na própria máquina**, com con
 - **Extensível no formato Claude Code.** Skills, agentes, comandos, plugins, MCP, `IAM.md`/`CLAUDE.md`/`AGENTS.md` e prompts de sistema.
 - **RAG e memória.** Notebooks com busca híbrida, citações e OCR; memória global e por projeto; busca em conversas salvas.
 - **Interface web local e chat no terminal.** Streaming, blocos de raciocínio, cartões de ferramenta, aprovações, anexos, prévia de documentos e monitor de RAM/VRAM.
+- **Modo Uncensored.** Atalho na barra do chat para alternar entre um modelo de chat uncensored em GGUF e o Gauss8D de contexto longo, trocando modelo e pré-prompt de uma vez.
 - **Permissões explícitas.** O IAM classifica cada ação e pergunta antes de editar, executar, baixar ou remover, conforme o modo escolhido.
 
 Também fazem parte da experiência detalhes como os **bichinhos ASCII** (gato, baleia, raposa e robô), a cena inicial com o **olho em braille** ou a baleia, temas claro/escuro e tela de prévia de documentos.
@@ -301,6 +303,8 @@ O IAM **não implementa o runtime do modelo**: ele conecta a um servidor `invram
 
 > **GGUF não é compatível com o `invram-run`.** O runner carrega checkpoints **`.g8d`** do Gauss8D; ele não aceita arquivos `.gguf` do llama.cpp/LM Studio, e não há conversão pública suportada de GGUF para `.g8d`. Seu Qwen4 2-bit uncensored em GGUF (por exemplo, o Cloudroom) continua sendo usado normalmente pelo IAM pelo caminho `gguf:`/`llama-server`; para ter o 1M em 12 GB é preciso baixar uma das edições oficiais do Gauss8D, que são derivadas do `Qwen/Qwen4-35B-A3B` e não de fine-tunes uncensored. Com 32 GB de RAM, comece pela **Zero-Engram** (~11,2 GB de download, 0 MB de engram); a **Full-Engram** usa o mesmo tipo de checkpoint e acrescenta ~9,8 GB de engram.
 
+> **Por que WSL?** O `invram-run` só publica wheels Linux (`manylinux_2_28`) com kernels CUDA compilados para Linux e usa o driver NVIDIA do Windows através do WSL2. Não existe runner nativo para Windows; o Docker Desktop no Windows também roda sobre WSL2. O WSL2 enxerga os discos do Windows em `/mnt/<letra>` — por exemplo, `H:\Gauss8D\zero-engram` vira `/mnt/h/Gauss8D/zero-engram` —, então os pesos podem ficar no `H:` sem duplicar. Se o disco da distro WSL estiver ausente, é preciso recriar/reinstalar a distro ou usar Docker Desktop (que depende do WSL2).
+
 ### Instalação do runner (WSL2)
 
 No Windows 11, instale o `invram-run` em uma venv dentro do WSL2:
@@ -319,6 +323,8 @@ python3 -m venv ~/.venvs/invram
 
 O comando `setup` baixa e verifica o checkpoint do Hugging Face. O `--no-launch` evita iniciar o servidor antes de você definir a janela e a penalidade; o `invram-run` é Linux-only, então os comandos acima rodam dentro do WSL2 (ou de um container Linux).
 
+Se os checkpoints já foram baixados (por exemplo, em `H:\Gauss8D\zero-engram` e `H:\Gauss8D\full-engram`), não é preciso rodar `setup` de novo: basta apontar `--model` para a pasta. No WSL2, os caminhos são `/mnt/h/Gauss8D/zero-engram` e `/mnt/h/Gauss8D/full-engram`; o lançador aceita o caminho do Windows e faz a conversão.
+
 ### Iniciar o servidor
 
 No Windows, use o lançador incluído no repositório (ele já passa `--presence-penalty 1.0`, a janela e os flags de anti-loop):
@@ -328,6 +334,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1
 # exemplos:
 powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -Engram full -MaxSeqLen 262144
 powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -Engram none -MaxSeqLen 1000000
+# pesos no H: (o lançador converte para /mnt/h/...):
+powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -ModelDir 'H:\Gauss8D\zero-engram' -Engram none
+powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -ModelDir 'H:\Gauss8D\full-engram' -Engram full
 ```
 
 Dentro do WSL2, o comando equivalente é:
@@ -376,11 +385,39 @@ presence_penalty = 1.0
 - O modelo oferece **até 1M tokens** de contexto; o **IAM usa 128K por padrão** para o Gauss8D (independente da janela global dos outros modelos) e aceita ajuste até 1M em Ajustes › Gauss8D.
 - O `invram-run` informa queda de desempenho em contextos muito longos: em uma RTX 3060 12 GB, o preenchimento de ~1M tokens levou cerca de 31 minutos, com pico de ~14,5 GiB de RAM na edição Zero-Engram. Uma RTX 2060 é mais lenta; use 128K–256K no dia a dia e reserve 1M para tarefas em que valha a pena esperar.
 - A edição **Full-Engram** melhora qualidade (AgentSmoke-50 50/50 e GPQA-Diamond 58,1%, contra 45/50 e 50,5% da Zero-Engram, segundo a model card), mas soma 10,56 GB de RAM de CPU. Em um PC com 32 GB e WSL, monitore a memória; se o WSL estiver limitado a 16 GB, comece pela Zero-Engram.
+- Para testar a Full-Engram em 32 GB, considere liberar ~24 GB para o WSL em `%USERPROFILE%\.wslconfig` (`[wsl2]` / `memory=24GB`), deixando o restante para o Windows; a Zero-Engram em 1M também fica mais confortável com essa margem.
 - A janela do runner e a do IAM precisam estar alinhadas. O IAM mostra a diferença no status e limita o contexto à janela efetiva do runner; ainda assim, reinicie o runner com `--max-seq-len` maior se quiser aproveitar mais contexto.
 
 ### Licenças
 
 Os pesos do Qwen4-35B-A3B Gauss8D são Apache-2.0. O `invram-run` tem licença própria (binário local gratuito para uso pessoal, pesquisa e interno single-GPU, com patente pendente); ele não é MIT e não é distribuído junto com o IAM. Leia a licença do runner antes de usar comercialmente ou redistribuir.
+
+## Modo Uncensored
+
+O **Modo Uncensored** é um atalho de modelo + pré-prompt para quem alterna entre dois usos: um chat uncensored em GGUF (por exemplo, o Qwen4 Cloudroom 2-bit no llama.cpp) e tarefas de agente com contexto longo no Gauss8D. Ele não muda o modo de permissão nem relaxa as regras de aprovação de ferramentas: só troca o modelo e o pré-prompt.
+
+Configure em **Ajustes › Modo Uncensored**:
+
+- **Ativar Modo Uncensored** — mostra o seletor na barra do chat.
+- **Modelo do atalho Uncensored** — normalmente o seu GGUF uncensored (ex.: `gguf:davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF/Qwen4-35B-A3B-Cloudroom-2bit`).
+- **Modelo do atalho Uncensored 1M** — o Gauss8D (ex.: `gauss8d::invram-g8d-local`).
+- **Pré-prompt do modo** — por padrão `uncensored`.
+
+Na barra do chat aparecem três opções: **Normal**, **Uncensored** e **Uncensored 1M**. `Uncensored` aplica o modelo de chat + o pré-prompt; `Uncensored 1M` aplica o Gauss8D + o mesmo pré-prompt; `Normal` restaura o modelo e o pré-prompt que você usava antes. Também dá para trocar o modelo manualmente depois; o seletor apenas indica quando o par configurado está ativo.
+
+Equivalente em `~/.iam/config.toml`:
+
+```toml
+[uncensored]
+enabled = true
+prompt = "uncensored"
+chat_model = "gguf:davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF/Qwen4-35B-A3B-Cloudroom-2bit"
+agent_model = "gauss8d::invram-g8d-local"
+```
+
+O pré-prompt padrão fica em [assets/defaults/prompts/uncensored.md](assets/defaults/prompts/uncensored.md) e é instalado em `~/.iam/prompts/uncensored.md`. Ele pede respostas diretas, sem sermões, moralização ou disclaimers não solicitados, mantendo as regras de uso de ferramentas (ler antes de editar, confirmar ações destrutivas, não inventar resultados). Edite o arquivo para ajustar o tom. No terminal, os mesmos efeitos podem ser obtidos com `/model <spec>` e `/prompt uncensored`.
+
+Para o atalho `Uncensored`, o Cloudroom GGUF é carregado pelo fluxo normal do llama.cpp (o IAM gerencia o `llama-server`); o atalho `Uncensored 1M` só funciona quando o `invram-run` estiver rodando e o provider Gauss8D estiver ligado. O atalho não inicia nem encerra nenhum dos dois servidores.
 
 ## Interface web
 
@@ -512,7 +549,7 @@ O IAM segue o formato do Claude Code e lê recursos de `~/.iam`, `~/.claude`, `.
 - `skills/<nome>/SKILL.md` — skills. Já vêm com o IAM: `apresentacoes-design`, `criar-projeto`, `dependencias`, `diagramas`, `documentos-word`, `github-fluxo`, `javascript-node`, `modelos-locais`, `navegador`, `no-ai-slop`, `pdf-design`, `pesquisa-web`, `planilhas-design`, `python`, `react`, `react-native`, `rust`, `scripts-windows`, `sql-bancos` e `visao`.
 - `agents/<nome>.md` — subagentes (frontmatter `name`, `description`, `tools`, `model`). Por padrão: `explorador`, `planejador`, `programador`, `pesquisador` e `revisor`; o plugin de exemplo traz o `depurador`.
 - `commands/<nome>.md` — viram `/nome args` (`$ARGUMENTS`, `$1`…). Exemplos: `commit`, `plano`, `revisar`, `testar`.
-- `prompts/<nome>.md` — pré-prompts (`padrao`, `programador`, `pesquisador`, `conciso`, `tutor`, `assistente`). Use `-p nome`, `/prompt nome` ou `iam prompts use nome`.
+- `prompts/<nome>.md` — pré-prompts (`padrao`, `programador`, `pesquisador`, `conciso`, `tutor`, `assistente`, `uncensored`). Use `-p nome`, `/prompt nome` ou `iam prompts use nome`.
 - `plugins/**/.claude-plugin/plugin.json` (ou `.iam-plugin`) — pacotes com skills, agentes, comandos e MCP.
 - `mcp.json`/`.mcp.json` — servidores MCP (veja [Conectores MCP](#conectores-mcp)).
 - `IAM.md`, `CLAUDE.md` ou `AGENTS.md` no projeto — instruções do projeto, carregadas automaticamente.

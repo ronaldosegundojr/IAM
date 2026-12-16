@@ -426,6 +426,7 @@ async fn get_config(State(app): State<App>) -> impl IntoResponse {
         "language": c.language, "ui": c.ui, "system_prompt": c.system_prompt, "extra_instructions": c.extra_instructions,
         "roles": c.roles, "default_model": c.default_model, "permission_mode": c.permission_mode,
         "gauss8d": c.gauss8d,
+        "uncensored": c.uncensored,
         "temperature": c.temperature, "context_window": c.context_window, "compact_at": c.compact_at, "max_loaded": c.models.max_loaded,
         "memory": crate::memory::read_global(),
         "browser": {"mode": c.browser.mode, "headless": c.browser.headless},
@@ -501,6 +502,23 @@ async fn set_config(State(app): State<App>, Json(v): Json<Value>) -> impl IntoRe
         }
         g.normalize();
         c.gauss8d = g;
+    }
+    if let Some(uv) = v.get("uncensored") {
+        let mut u = c.uncensored.clone();
+        if let Some(x) = uv["enabled"].as_bool() {
+            u.enabled = x;
+        }
+        if let Some(x) = uv["prompt"].as_str() {
+            u.prompt = x.to_string();
+        }
+        if let Some(x) = uv["chat_model"].as_str() {
+            u.chat_model = x.to_string();
+        }
+        if let Some(x) = uv["agent_model"].as_str() {
+            u.agent_model = x.to_string();
+        }
+        u.normalize();
+        c.uncensored = u;
     }
     if let Ok(w) = serde_json::from_value::<crate::config::WorkspaceCfg>(v["workspace"].clone()) {
         let mut w = w;

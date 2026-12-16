@@ -79,6 +79,10 @@ pub const DEFAULTS: &[(&str, &str)] = &[
         include_str!("../assets/defaults/prompts/tutor.md"),
     ),
     (
+        "prompts/uncensored.md",
+        include_str!("../assets/defaults/prompts/uncensored.md"),
+    ),
+    (
         "skills/criar-projeto/SKILL.md",
         include_str!("../assets/defaults/skills/criar-projeto/SKILL.md"),
     ),

@@ -5,6 +5,8 @@
 # Uso (PowerShell):
 #   powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1
 #   powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -Engram full -MaxSeqLen 262144
+#   powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -ModelDir 'H:\Gauss8D\zero-engram'
+#   powershell -ExecutionPolicy Bypass -File .\scripts\gauss8d-wsl.ps1 -ModelDir 'H:\Gauss8D\full-engram' -Engram full
 param(
     [string]$Distro = "Ubuntu-24.04",
     [string]$InvramBin = "~/.venvs/invram/bin/invram-run",
@@ -28,6 +30,10 @@ if ($PresencePenalty -lt -2 -or $PresencePenalty -gt 2) {
 }
 if ($Port -lt 1 -or $Port -gt 65535) {
     throw "Porta inválida."
+}
+# Caminho Windows (ex.: H:\Gauss8D\zero-engram) vira /mnt/h/Gauss8D/zero-engram no WSL.
+if ($ModelDir -match '^([A-Za-z]):[\\/](.*)$') {
+    $ModelDir = "/mnt/$($Matches[1].ToLowerInvariant())/$($Matches[2] -replace '\\','/')"
 }
 if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
     throw "WSL não encontrado. O invram-run é Linux-only: use WSL2 ou Docker (veja o README, seção Gauss8D)."

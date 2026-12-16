@@ -104,6 +104,50 @@ fn gauss8d_presence() -> f32 {
     1.0
 }
 
+/// Modo Uncensored: atalho de pré-prompt + par de modelos para alternar entre
+/// o chat uncensored (ex.: Qwen4 Cloudroom GGUF) e o contexto longo (Gauss8D).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UncensoredCfg {
+    /// Mostra o seletor "Normal / Uncensored / Uncensored 1M" na barra do chat.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Pré-prompt aplicado ao entrar no modo (arquivo em ~/.iam/prompts).
+    #[serde(default = "unc_prompt")]
+    pub prompt: String,
+    /// Modelo do atalho "Uncensored" (chat normal, normalmente o GGUF uncensored).
+    #[serde(default)]
+    pub chat_model: String,
+    /// Modelo do atalho "Uncensored 1M" (tarefas de agente/contexto longo).
+    #[serde(default)]
+    pub agent_model: String,
+}
+
+impl Default for UncensoredCfg {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            prompt: unc_prompt(),
+            chat_model: String::new(),
+            agent_model: String::new(),
+        }
+    }
+}
+
+impl UncensoredCfg {
+    pub fn normalize(&mut self) {
+        self.prompt = self.prompt.trim().to_string();
+        if self.prompt.is_empty() {
+            self.prompt = unc_prompt();
+        }
+        self.chat_model = self.chat_model.trim().to_string();
+        self.agent_model = self.agent_model.trim().to_string();
+    }
+}
+
+fn unc_prompt() -> String {
+    "uncensored".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct WebCfg {
     /// duckduckgo | searxng | brave
@@ -284,6 +328,9 @@ pub struct Config {
     /// Gauss8D local via invram-run (opcional; ligado/desligado nas configurações)
     #[serde(default)]
     pub gauss8d: Gauss8dCfg,
+    /// Atalho de modelo + pré-prompt para alternar chat uncensored e contexto longo
+    #[serde(default)]
+    pub uncensored: UncensoredCfg,
     #[serde(default)]
     pub web: WebCfg,
     #[serde(default)]
@@ -845,6 +892,7 @@ impl Default for Config {
             tool_profile: auto_s(),
             providers,
             gauss8d: Gauss8dCfg::default(),
+            uncensored: UncensoredCfg::default(),
             web: WebCfg {
                 search_engine: ddg(),
                 ..Default::default()
@@ -977,6 +1025,7 @@ impl Config {
                 .or_else(|| std::env::var("GH_TOKEN").ok());
         }
         cfg.gauss8d.normalize();
+        cfg.uncensored.normalize();
         Ok(cfg)
     }
 
@@ -990,6 +1039,7 @@ impl Config {
             Config::default()
         };
         cfg.gauss8d.normalize();
+        cfg.uncensored.normalize();
         Ok(cfg)
     }
     pub fn save(&self) -> Result<()> {

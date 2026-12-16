@@ -416,6 +416,11 @@ input[type=range]{accent-color:var(--acc);width:220px}
           <div class="dd" id="modelDD"><input id="mq" placeholder="Buscar modelo…"><div id="mlist"></div></div>
         </div>
         <select class="btn sm" id="prompt" title="Pré-prompt"></select>
+        <div class="seg" id="uncSeg" style="display:none" title="Modo Uncensored: Normal, Chat uncensored (ex.: Cloudroom GGUF) ou contexto longo (Gauss8D 1M)">
+          <button data-u="off" title="Sair do Modo Uncensored e restaurar o modelo/pré-prompt anterior">Normal</button>
+          <button data-u="chat" title="Chat uncensored (modelo do atalho configurado em Ajustes)">Uncensored</button>
+          <button data-u="agent" title="Contexto longo/agente (Gauss8D)">Uncensored 1M</button>
+        </div>
         <div class="seg" id="mode">
           <button data-m="ask" data-i="m_ask" title="Pergunta antes de qualquer coisa que não seja leitura">Perguntar</button><button data-m="auto-edit" data-i="m_edit" title="Edita e cria arquivos na pasta sem perguntar">Editar</button><button data-m="autonomo" data-i="m_auto" title="Trabalha sozinho e só pergunta o que você marcou como crítico (por padrão: criar, remover, baixar, enviar e mexer no sistema). Sem resposta no tempo limite, nega e segue.">Autônomo</button><button data-m="plan" data-i="m_plan" title="Só lê e pesquisa">Plano</button><button data-m="yolo" data-i="m_yolo" title="Não pergunta nada (só ações no sistema, se configurado)">Livre</button>
         </div>
@@ -578,12 +583,35 @@ function applyUI(){const c=S.cfg;if(!c)return;const u=c.ui||{};
 async function loadCfg(){S.cfg=await j('/api/config');applyUI();renderVisBtn();
   const ps=$('#prompt');const cur=localStorage.getItem('iam.prompt')||S.cfg.system_prompt;
   ps.innerHTML=S.cfg.prompts.map(p=>`<option value="${esc(p.name)}" title="${esc(p.description)}">${esc(p.name)}</option>`).join('');ps.value=cur;
-  setMode(modeFor(S.session),true)}
+  setMode(modeFor(S.session),true);renderUncSeg()}
 /* modo de permissão por conversa (o último escolhido vira o padrão das novas) */
 function modeFor(sid){try{return localStorage.getItem('iam.mode.'+sid)||localStorage.getItem('iam.mode')||S.cfg?.permission_mode||'ask'}catch(e){return 'ask'}}
 function setMode(m,quiet){S.mode=m;if(!quiet){try{localStorage.setItem('iam.mode.'+S.session,m);localStorage.setItem('iam.mode',m)}catch(e){}}$$('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.m===m))}
 $('#mode').onclick=e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.m)};
-$('#prompt').onchange=e=>localStorage.setItem('iam.prompt',e.target.value);
+$('#prompt').onchange=e=>{localStorage.setItem('iam.prompt',e.target.value);renderUncSeg()};
+$('#uncSeg').onclick=e=>{const b=e.target.closest('button');if(b)applyUnc(b.dataset.u)};
+
+/* ===================== Modo Uncensored (atalho de modelo + pré-prompt) ===================== */
+function uncCfg(){const u=S.cfg?.uncensored||{};return {enabled:!!u.enabled,prompt:u.prompt||'uncensored',chat:u.chat_model||'',agent:u.agent_model||''};}
+function uncState(){const u=uncCfg();const p=$('#prompt')?.value||'';if(p!==u.prompt)return 'off';if(S.model&&S.model===u.chat)return 'chat';if(S.model&&S.model===u.agent)return 'agent';return 'off';}
+function renderUncSeg(){const seg=$('#uncSeg');if(!seg)return;const u=uncCfg();const show=u.enabled&&(u.chat||u.agent);seg.style.display=show?'':'none';if(!show)return;const st=uncState();$$('#uncSeg button').forEach(b=>b.classList.toggle('on',b.dataset.u===st));}
+function uncModelOpts(v){const list=S.models||[];const seen=new Set();let h='<option value="">(não configurado)</option>';for(const m of list){if(seen.has(m.spec))continue;seen.add(m.spec);h+=`<option value="${esc(m.spec)}" ${m.spec===v?'selected':''}>${esc(modelLabel(m.spec))} — ${esc(m.provider)}</option>`;}if(v&&!seen.has(v))h+=`<option value="${esc(v)}" selected>${esc(modelLabel(v))}${list.length?' (offline)':''}</option>`;return h;}
+function uncPromptOpts(v){const list=S.cfg?.prompts||[];let h='';for(const p of list)h+=`<option value="${esc(p.name)}" ${p.name===v?'selected':''} title="${esc(p.description||'')}">${esc(p.name)}</option>`;if(v&&!list.some(p=>p.name===v))h+=`<option value="${esc(v)}" selected>${esc(v)} (não encontrado)</option>`;return h;}
+function applyUnc(mode){const u=uncCfg();const ps=$('#prompt');
+  if(mode==='off'){
+    let prev=null;try{prev=JSON.parse(localStorage.getItem('iam.unc.prev')||'null')}catch(e){}
+    if(prev){if(prev.model!==undefined){S.model=prev.model;localStorage.setItem('iam.model',S.model);renderModelBtn();renderVisBtn();}if(prev.prompt&&[...ps.options].some(o=>o.value===prev.prompt)){ps.value=prev.prompt;localStorage.setItem('iam.prompt',prev.prompt);}}
+    else{const d=S.cfg?.system_prompt||'padrao';if([...ps.options].some(o=>o.value===d)){ps.value=d;localStorage.setItem('iam.prompt',d);}}
+    renderUncSeg();return;
+  }
+  const target=mode==='chat'?u.chat:u.agent;if(!target){toast('Configure o modelo em Ajustes › Modo Uncensored','err');return;}
+  if(uncState()==='off'){try{localStorage.setItem('iam.unc.prev',JSON.stringify({model:S.model,prompt:ps.value}))}catch(e){}}
+  if([...ps.options].some(o=>o.value===u.prompt)){ps.value=u.prompt;localStorage.setItem('iam.prompt',u.prompt);}else{toast('Pré-prompt "'+u.prompt+'" não encontrado; adicione-o em ~/.iam/prompts','err');}
+  S.model=target;localStorage.setItem('iam.model',S.model);renderModelBtn();renderVisBtn();
+  if(target.startsWith('gauss8d::')&&!(S.models||[]).some(m=>m.spec===target))toast('Gauss8D não está online; inicie o invram-run (WSL2/Docker) para usar este modelo','info',5000);
+  else if(target.startsWith('gguf:')&&!isLoaded(target))toast(modelLabel(target)+': '+t('willLoad'),'info');
+  renderUncSeg();
+}
 
 /* ===================== status (memória, carregados, carregando) ===================== */
 const isLoaded=id=>{const st=S.status;if(!st)return false;const base=id.replace(/^[\w-]+::/,'');return st.loaded.some(l=>l.model===id||l.model===base||('gguf:'+l.model)===id||l.model===id.replace(/^gguf:/,''))};
@@ -604,7 +632,7 @@ async function cancelLoad(m){m=decodeURIComponent(m);try{await fetch('/api/model
 function showErr(e){const d=decodeURIComponent(e);const box=document.createElement('div');box.className='msg';box.innerHTML=`<div class="body"><div class="errbox">${esc(d)}</div></div>`;$('#log').appendChild(box);showView('chat');box.scrollIntoView()}
 
 /* ===================== seletor de modelo ===================== */
-async function loadModels(){try{const r=await j('/api/models');S.models=r.models;if(!S.model&&r.default)S.model=r.default;fixStaleModel(r.default)}catch(e){S.models=[]}renderModelBtn();renderModelList();renderVisBtn()}
+async function loadModels(){try{const r=await j('/api/models');S.models=r.models;if(!S.model&&r.default)S.model=r.default;fixStaleModel(r.default)}catch(e){S.models=[]}renderModelBtn();renderModelList();renderVisBtn();renderUncSeg()}
 /* Botão Visão do chat: liga/desliga a análise de imagens nesta conversa sem recarregar o modelo */
 function visOn(){try{return localStorage.getItem('iam.vision.'+S.session)!=='0'}catch(e){return true}}
 function visAvail(){const m=(S.models||[]).find(x=>x.spec===S.model);const roles=S.cfg?.roles||{};if(roles.vision_enabled===false)return false;return !!(m?.vision||roles.vision)}
@@ -628,7 +656,7 @@ function renderModelBtn(){const id=S.model;let dot,ld=null,label=modelLabel(id),
 /* modelo salvo que não existe mais (apagado/renomeado): troca pelo carregado, pelo padrão ou automático */
 function fixStaleModel(def){if(!S.model||!S.model.startsWith('gguf:')||!S.models.length)return;if(S.models.some(m=>m.spec===S.model)||isLoaded(S.model)||loadingOf(S.model))return;
   const L=(S.status?.loaded||[]).find(l=>S.models.some(m=>m.spec===l.model));const old=S.model;
-  S.model=L?L.model:(def&&S.models.some(m=>m.spec===def)?def:'');localStorage.setItem('iam.model',S.model);toast(modelLabel(old)+' não existe mais; usando '+modelLabel(S.model),'info')}
+  S.model=L?L.model:(def&&S.models.some(m=>m.spec===def)?def:'');localStorage.setItem('iam.model',S.model);toast(modelLabel(old)+' não existe mais; usando '+modelLabel(S.model),'info');renderUncSeg()}
 function renderModelList(){const q=($('#mq').value||'').toLowerCase();const groups={};
   for(const m of S.models){if(q&&!m.spec.toLowerCase().includes(q))continue;(groups[m.provider]=groups[m.provider]||[]).push(m)}
   let h=`<div class="opt ${!S.model?'on':''}" data-s=""><span class="dot ${S.status?.loaded?.length?'ok':''}"></span><div class="t"><div>${t('auto')}</div><small>${t('autoS')}</small></div></div>`;
@@ -639,7 +667,7 @@ function renderModelList(){const q=($('#mq').value||'').toLowerCase();const grou
   $('#mlist').innerHTML=h}
 $('#modelBtn').onclick=e=>{e.stopPropagation();$('#modelDD').classList.toggle('on');renderModelList();$('#mq').focus()};
 $('#mq').oninput=renderModelList;
-$('#mlist').onclick=e=>{const o=e.target.closest('.opt');if(!o)return;S.model=o.dataset.s;localStorage.setItem('iam.model',S.model);$('#modelDD').classList.remove('on');renderModelBtn();renderVisBtn();
+$('#mlist').onclick=e=>{const o=e.target.closest('.opt');if(!o)return;S.model=o.dataset.s;localStorage.setItem('iam.model',S.model);$('#modelDD').classList.remove('on');renderModelBtn();renderVisBtn();renderUncSeg();
   if(S.model.startsWith('gguf:')&&!isLoaded(S.model))toast(modelLabel(S.model)+': '+t('willLoad'),'info')};
 document.addEventListener('click',e=>{if(!e.target.closest('.picker'))$('#modelDD').classList.remove('on');if(!e.target.closest('.composer'))$('#slash').classList.remove('on')});
 
@@ -1393,9 +1421,9 @@ async function loadM(id,btn){const ctx=+btn.parentElement.querySelector('.ctxIn'
   btn.disabled=true;
   const d=document.querySelector(`.offl[data-id="${CSS.escape(id)}"]`);const off=d?offRead(d):{};
   try{const r=await post('/api/models/load',{model:id,ctx,...off});if(r&&r.error){toast(r.error,'err');btn.disabled=false;return}
-    S.model=id;localStorage.setItem('iam.model',id);renderModelBtn();renderVisBtn();toast(modelLabel(id)+': carregando… (selecionado no chat)','info');setTimeout(pollStatus,300)}catch(e){toast(e.message,'err')}}
+  S.model=id;localStorage.setItem('iam.model',id);renderModelBtn();renderVisBtn();renderUncSeg();toast(modelLabel(id)+': carregando… (selecionado no chat)','info');setTimeout(pollStatus,300)}catch(e){toast(e.message,'err')}}
 async function unloadM(id){const r=await post('/api/models/unload',{model:id});r.ok?toast(r.message):toast(r.error,'err');pollStatus();loadModels()}
-function useModel(id){S.model=id;localStorage.setItem('iam.model',id);renderModelBtn();renderVisBtn();showView('chat');toast(modelLabel(id)+(isLoaded(id)?'':' — '+t('willLoad')),'info')}
+function useModel(id){S.model=id;localStorage.setItem('iam.model',id);renderModelBtn();renderVisBtn();renderUncSeg();showView('chat');toast(modelLabel(id)+(isLoaded(id)?'':' — '+t('willLoad')),'info')}
 let hseq=0;
 async function hubSearch(){const q=($('#hq')?.value||'').trim();S.hq=q;if(!q)return;const my=++hseq;$('#hres').innerHTML='<div class="empty">buscando no Hugging Face…</div>';
   const r=await j('/api/hub/search?q='+encodeURIComponent(q)+'&sort='+(S.hsort||'downloads')).catch(e=>({error:e.message}));if(my!==hseq)return;
@@ -1462,7 +1490,7 @@ async function g8dStatus(){const el=$('#g_status');if(!el)return;el.textContent=
     if(h.presence_penalty!=null&&S.cfg?.gauss8d&&Math.abs(Number(h.presence_penalty)-Number(S.cfg.gauss8d.presence_penalty))>1e-6)s+='\nINFO: o IAM envia presence_penalty='+S.cfg.gauss8d.presence_penalty+' em cada requisição; o runner está com '+h.presence_penalty+'.';
     el.textContent=s;
   }catch(e){el.textContent='não consegui consultar o runner: '+(e.message||e)}}
-function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,o,v)=>`<select id="${id}">${o.map(([a,b])=>`<option value="${a}" ${a==v?'selected':''}>${b}</option>`).join('')}</select>`;const g=c.gauss8d||{};
+function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,o,v)=>`<select id="${id}">${o.map(([a,b])=>`<option value="${a}" ${a==v?'selected':''}>${b}</option>`).join('')}</select>`;const g=c.gauss8d||{};const uc=c.uncensored||{};
   $('#sbody').innerHTML=`
   <div class="sect glass"><h3>Aparência</h3>
     <div class="field"><label>Tema</label><div class="seg" id="s_theme"><button data-v="dark" class="${u.theme!=='light'?'on':''}">Escuro</button><button data-v="light" class="${u.theme==='light'?'on':''}">Claro</button></div></div>
@@ -1507,6 +1535,13 @@ function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,
     <div class="field"><label>Penalidade de presença<small>1.0 ajuda a evitar loops; presets específicos do modelo podem sobrescrever</small></label><input type="number" id="g_pp" min="-2" max="2" step="0.05" value="${Number.isFinite(+g.presence_penalty)?+g.presence_penalty:1}" style="max-width:120px"></div>
     <div class="field" style="display:block"><label>Situação do runner</label><pre id="g_status" style="white-space:pre-wrap;font-size:12px;margin:0;color:var(--dim)">verificando…</pre></div>
     <div class="row" style="gap:8px"><button class="btn sm" id="g_check">Verificar conexão</button><span style="font-size:12px;color:var(--dim)">O runner precisa estar rodando (WSL2/Docker) para o modelo aparecer em Modelos.</span></div></div>
+  <div class="sect glass" id="s_unc"><h3>${ic('spark')}Modo Uncensored</h3>
+    <small style="color:var(--dim);display:block;margin-bottom:10px">Atalho para alternar entre o chat uncensored (normalmente o Qwen4 Cloudroom 2-bit em GGUF) e tarefas de contexto longo (Gauss8D), trocando o modelo e o pré-prompt de uma vez. Não altera o modo de permissão nem o servidor; o GGUF e o Gauss8D são carregados/acionados pelos caminhos normais.</small>
+    <div class="field"><label>Ativar Modo Uncensored<small>mostra o seletor Normal / Uncensored / Uncensored 1M na barra do chat</small></label><label class="sw"><input type="checkbox" id="u_enabled" ${uc.enabled?'checked':''}><i></i></label></div>
+    <div class="field"><label>Modelo do atalho Uncensored<small>chat normal; ex.: Cloudroom 2-bit GGUF</small></label><select id="u_chat">${uncModelOpts(uc.chat_model||'')}</select></div>
+    <div class="field"><label>Modelo do atalho Uncensored 1M<small>contexto longo/agente; ex.: Gauss8D</small></label><select id="u_agent">${uncModelOpts(uc.agent_model||'')}</select></div>
+    <div class="field"><label>Pré-prompt do modo</label><select id="u_prompt">${uncPromptOpts(uc.prompt||'uncensored')}</select></div>
+    <small style="color:var(--dim);display:block">O pré-prompt <code>uncensored</code> vem com o IAM (arquivo <code>~/.iam/prompts/uncensored.md</code>); edite-o se quiser ajustar o tom.</small></div>
   <div class="sect glass"><h3>${ic('book')}Memória</h3>
     <small style="color:var(--dim);display:block;margin-bottom:10px">Memória persistente entre conversas (como a "Memória" do Claude, mas local): fatos e preferências duráveis que entram no prompt de todas as conversas. O agente também pode acrescentar com a ferramenta <code>memory</code> (escopo <code>global</code> ou <code>projeto</code>). Não guarde senhas, tokens nem dados temporários. Arquivo: <code>~/.iam/memory.md</code>.</small>
     <div class="field" style="display:block"><label>Memória global</label><textarea id="s_memory" rows="8" placeholder="- Prefiro respostas curtas e diretas&#10;- Meus projetos ficam em C:/projetos">${esc(c.memory||'')}</textarea></div></div>
@@ -1529,6 +1564,7 @@ function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,
   $('#s_save').onclick=async()=>{const r=await post('/api/config',{language:$('#s_lang').value,ui:{theme,accent:acc,font_size:+$('#s_fs').value,show_reasoning:$('#s_reas').checked,show_tool_output:$('#s_tout').checked,show_stats:$('#s_stats').checked},
      system_prompt:$('#s_prompt').value,extra_instructions:$('#s_extra').value,permission_mode:$('#s_mode').value,temperature:+$('#s_temp').value,context_window:+$('#s_ctx').value,compact_at:Math.max(0.3,Math.min(0.9,(+$('#s_compact').value||70)/100)),memory:$('#s_memory').value,browser:{mode:$('#s_bmode').value,headless:$('#s_bhead').checked},
      gauss8d:{enabled:$('#g_enabled').checked,base_url:$('#g_url').value.trim(),model:$('#g_model').value.trim(),context_length:Math.max(1024,Math.min(1000000,+$('#g_ctx').value||131072)),presence_penalty:Number.isFinite(parseFloat($('#g_pp').value))?Math.max(-2,Math.min(2,parseFloat($('#g_pp').value))):1},
+     uncensored:{enabled:$('#u_enabled').checked,prompt:$('#u_prompt').value,chat_model:$('#u_chat').value,agent_model:$('#u_agent').value},
      permissions:{autonomo:Object.fromEntries($$('.permgrid select').map(x=>[x.dataset.k,x.value])),wait_s:Math.max(0,Math.round(+$('#s_wait').value*60)),yolo_asks_system:$('#s_ysys').checked,
        allow:$('#s_allow').value.split('\n'),deny:$('#s_deny').value.split('\n')}});
     r.ok?toast(t('saved')):toast(r.error,'err');await loadCfg();if(r.ok)await loadModels();renderSettings()}}

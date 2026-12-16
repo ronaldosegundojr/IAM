@@ -404,3 +404,41 @@ base_url = " http://127.0.0.1:8088/v1/ "
         );
     }
 }
+
+#[cfg(test)]
+mod uncensored {
+    use crate::config::Config;
+
+    #[test]
+    fn defaults_e_parse_do_modo() {
+        let cfg = Config::default();
+        assert!(!cfg.uncensored.enabled);
+        assert_eq!(cfg.uncensored.prompt, "uncensored");
+        assert!(cfg.uncensored.chat_model.is_empty());
+        assert!(cfg.uncensored.agent_model.is_empty());
+
+        let mut cfg: Config = toml::from_str(
+            r#"
+[uncensored]
+enabled = true
+prompt = "uncensored"
+chat_model = "gguf:exemplo/uncensored"
+agent_model = "gauss8d::invram-g8d-local"
+"#,
+        )
+        .unwrap();
+        cfg.uncensored.normalize();
+        assert!(cfg.uncensored.enabled);
+        assert_eq!(cfg.uncensored.chat_model, "gguf:exemplo/uncensored");
+        assert_eq!(cfg.uncensored.agent_model, "gauss8d::invram-g8d-local");
+    }
+
+    #[test]
+    fn prompt_uncensored_embutido() {
+        let prompts: Vec<&str> = crate::assets::DEFAULTS
+            .iter()
+            .filter_map(|(path, _)| path.strip_prefix("prompts/"))
+            .collect();
+        assert!(prompts.contains(&"uncensored.md"));
+    }
+}
