@@ -424,6 +424,7 @@ enabled = true
 prompt = "uncensored"
 chat_model = "gguf:exemplo/uncensored"
 agent_model = "gauss8d::invram-g8d-local"
+free_vram_on_switch = true
 "#,
         )
         .unwrap();
@@ -431,6 +432,7 @@ agent_model = "gauss8d::invram-g8d-local"
         assert!(cfg.uncensored.enabled);
         assert_eq!(cfg.uncensored.chat_model, "gguf:exemplo/uncensored");
         assert_eq!(cfg.uncensored.agent_model, "gauss8d::invram-g8d-local");
+        assert!(cfg.uncensored.free_vram_on_switch);
     }
 
     #[test]

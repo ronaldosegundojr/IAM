@@ -120,6 +120,10 @@ pub struct UncensoredCfg {
     /// Modelo do atalho "Uncensored 1M" (tarefas de agente/contexto longo).
     #[serde(default)]
     pub agent_model: String,
+    /// Ao trocar pelo modo, libera VRAM: descarrega o modelo de chat ao entrar no
+    /// Gauss8D e coloca o Gauss8D em park ao voltar ao chat (útil em 12 GB).
+    #[serde(default)]
+    pub free_vram_on_switch: bool,
 }
 
 impl Default for UncensoredCfg {
@@ -129,6 +133,7 @@ impl Default for UncensoredCfg {
             prompt: unc_prompt(),
             chat_model: String::new(),
             agent_model: String::new(),
+            free_vram_on_switch: false,
         }
     }
 }

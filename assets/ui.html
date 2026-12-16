@@ -592,12 +592,18 @@ $('#prompt').onchange=e=>{localStorage.setItem('iam.prompt',e.target.value);rend
 $('#uncSeg').onclick=e=>{const b=e.target.closest('button');if(b)applyUnc(b.dataset.u)};
 
 /* ===================== Modo Uncensored (atalho de modelo + pré-prompt) ===================== */
-function uncCfg(){const u=S.cfg?.uncensored||{};return {enabled:!!u.enabled,prompt:u.prompt||'uncensored',chat:u.chat_model||'',agent:u.agent_model||''};}
+function uncCfg(){const u=S.cfg?.uncensored||{};return {enabled:!!u.enabled,prompt:u.prompt||'uncensored',chat:u.chat_model||'',agent:u.agent_model||'',free:!!u.free_vram_on_switch};}
 function uncState(){const u=uncCfg();const p=$('#prompt')?.value||'';if(p!==u.prompt)return 'off';if(S.model&&S.model===u.chat)return 'chat';if(S.model&&S.model===u.agent)return 'agent';return 'off';}
 function renderUncSeg(){const seg=$('#uncSeg');if(!seg)return;const u=uncCfg();const show=u.enabled&&(u.chat||u.agent);seg.style.display=show?'':'none';if(!show)return;const st=uncState();$$('#uncSeg button').forEach(b=>b.classList.toggle('on',b.dataset.u===st));}
 function uncModelOpts(v){const list=S.models||[];const seen=new Set();let h='<option value="">(não configurado)</option>';for(const m of list){if(seen.has(m.spec))continue;seen.add(m.spec);h+=`<option value="${esc(m.spec)}" ${m.spec===v?'selected':''}>${esc(modelLabel(m.spec))} — ${esc(m.provider)}</option>`;}if(v&&!seen.has(v))h+=`<option value="${esc(v)}" selected>${esc(modelLabel(v))}${list.length?' (offline)':''}</option>`;return h;}
 function uncPromptOpts(v){const list=S.cfg?.prompts||[];let h='';for(const p of list)h+=`<option value="${esc(p.name)}" ${p.name===v?'selected':''} title="${esc(p.description||'')}">${esc(p.name)}</option>`;if(v&&!list.some(p=>p.name===v))h+=`<option value="${esc(v)}" selected>${esc(v)} (não encontrado)</option>`;return h;}
-function applyUnc(mode){const u=uncCfg();const ps=$('#prompt');
+async function applyUnc(mode){const u=uncCfg();const ps=$('#prompt');const st=uncState();
+  if(u.free&&(mode!=='off'||st==='agent')){
+    try{
+      if(mode==='agent'){if(u.chat)await post('/api/models/unload',{model:u.chat});}
+      else if((st==='agent'||mode==='chat')&&S.cfg?.gauss8d?.enabled){await post('/api/gauss8d/park',{});}
+    }catch(e){}
+  }
   if(mode==='off'){
     let prev=null;try{prev=JSON.parse(localStorage.getItem('iam.unc.prev')||'null')}catch(e){}
     if(prev){if(prev.model!==undefined){S.model=prev.model;localStorage.setItem('iam.model',S.model);renderModelBtn();renderVisBtn();}if(prev.prompt&&[...ps.options].some(o=>o.value===prev.prompt)){ps.value=prev.prompt;localStorage.setItem('iam.prompt',prev.prompt);}}
@@ -1534,13 +1540,14 @@ function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,
     <div class="field"><label>Janela do Gauss8D (max_seq_len)<small>128K é o padrão seguro em 32 GB; até 1M depende de RAM e do WSL. O runner precisa ser iniciado com o mesmo valor.</small></label><input type="number" id="g_ctx" min="1024" max="1000000" step="1024" value="${Number.isFinite(+g.context_length)?+g.context_length:131072}" style="max-width:160px"></div>
     <div class="field"><label>Penalidade de presença<small>1.0 ajuda a evitar loops; presets específicos do modelo podem sobrescrever</small></label><input type="number" id="g_pp" min="-2" max="2" step="0.05" value="${Number.isFinite(+g.presence_penalty)?+g.presence_penalty:1}" style="max-width:120px"></div>
     <div class="field" style="display:block"><label>Situação do runner</label><pre id="g_status" style="white-space:pre-wrap;font-size:12px;margin:0;color:var(--dim)">verificando…</pre></div>
-    <div class="row" style="gap:8px"><button class="btn sm" id="g_check">Verificar conexão</button><span style="font-size:12px;color:var(--dim)">O runner precisa estar rodando (WSL2/Docker) para o modelo aparecer em Modelos.</span></div></div>
+    <div class="row" style="gap:8px"><button class="btn sm" id="g_check">Verificar conexão</button><button class="btn sm" id="g_park" title="Descarrega os pesos da GPU (park em RAM); a próxima requisição acorda o modelo">Colocar em park</button><span style="font-size:12px;color:var(--dim)">O runner precisa estar rodando (WSL2/Docker) para o modelo aparecer em Modelos.</span></div></div>
   <div class="sect glass" id="s_unc"><h3>${ic('spark')}Modo Uncensored</h3>
-    <small style="color:var(--dim);display:block;margin-bottom:10px">Atalho para alternar entre o chat uncensored (normalmente o Qwen4 Cloudroom 2-bit em GGUF) e tarefas de contexto longo (Gauss8D), trocando o modelo e o pré-prompt de uma vez. Não altera o modo de permissão nem o servidor; o GGUF e o Gauss8D são carregados/acionados pelos caminhos normais.</small>
+    <small style="color:var(--dim);display:block;margin-bottom:10px">Atalho para alternar entre o chat uncensored (normalmente o Qwen4 Cloudroom 2-bit em GGUF) e tarefas de contexto longo (Gauss8D), trocando o modelo e o pré-prompt de uma vez. Não altera o modo de permissão; com a opção abaixo, libera a VRAM automaticamente. O GGUF e o Gauss8D são carregados/acionados pelos caminhos normais.</small>
     <div class="field"><label>Ativar Modo Uncensored<small>mostra o seletor Normal / Uncensored / Uncensored 1M na barra do chat</small></label><label class="sw"><input type="checkbox" id="u_enabled" ${uc.enabled?'checked':''}><i></i></label></div>
     <div class="field"><label>Modelo do atalho Uncensored<small>chat normal; ex.: Cloudroom 2-bit GGUF</small></label><select id="u_chat">${uncModelOpts(uc.chat_model||'')}</select></div>
     <div class="field"><label>Modelo do atalho Uncensored 1M<small>contexto longo/agente; ex.: Gauss8D</small></label><select id="u_agent">${uncModelOpts(uc.agent_model||'')}</select></div>
     <div class="field"><label>Pré-prompt do modo</label><select id="u_prompt">${uncPromptOpts(uc.prompt||'uncensored')}</select></div>
+    <div class="field"><label>Liberar VRAM ao alternar<small>descarrega o GGUF de chat ao entrar no Gauss8D e coloca o Gauss8D em park ao voltar ao chat; recomendado em 12 GB</small></label><label class="sw"><input type="checkbox" id="u_free" ${uc.free_vram_on_switch?'checked':''}><i></i></label></div>
     <small style="color:var(--dim);display:block">O pré-prompt <code>uncensored</code> vem com o IAM (arquivo <code>~/.iam/prompts/uncensored.md</code>); edite-o se quiser ajustar o tom.</small></div>
   <div class="sect glass"><h3>${ic('book')}Memória</h3>
     <small style="color:var(--dim);display:block;margin-bottom:10px">Memória persistente entre conversas (como a "Memória" do Claude, mas local): fatos e preferências duráveis que entram no prompt de todas as conversas. O agente também pode acrescentar com a ferramenta <code>memory</code> (escopo <code>global</code> ou <code>projeto</code>). Não guarde senhas, tokens nem dados temporários. Arquivo: <code>~/.iam/memory.md</code>.</small>
@@ -1561,10 +1568,11 @@ function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,
   $('#s_temp').oninput=e=>$('#tv').textContent=e.target.value;
   j('/api/browser/status').then(r=>{const el=$('#s_bstat');if(el)el.textContent=r.text}).catch(()=>{});
   initDirs();initWs();renderPetPicker();g8dStatus();const gck=$('#g_check');if(gck)gck.onclick=g8dStatus;
+  const gpk=$('#g_park');if(gpk)gpk.onclick=async()=>{gpk.disabled=true;try{const r=await post('/api/gauss8d/park',{});toast(r.ok?'Gauss8D em park (VRAM liberada)':(r.error||'não consegui colocar em park'),r.ok?'ok':'err')}catch(e){toast(e.message,'err')}gpk.disabled=false;g8dStatus()};
   $('#s_save').onclick=async()=>{const r=await post('/api/config',{language:$('#s_lang').value,ui:{theme,accent:acc,font_size:+$('#s_fs').value,show_reasoning:$('#s_reas').checked,show_tool_output:$('#s_tout').checked,show_stats:$('#s_stats').checked},
      system_prompt:$('#s_prompt').value,extra_instructions:$('#s_extra').value,permission_mode:$('#s_mode').value,temperature:+$('#s_temp').value,context_window:+$('#s_ctx').value,compact_at:Math.max(0.3,Math.min(0.9,(+$('#s_compact').value||70)/100)),memory:$('#s_memory').value,browser:{mode:$('#s_bmode').value,headless:$('#s_bhead').checked},
      gauss8d:{enabled:$('#g_enabled').checked,base_url:$('#g_url').value.trim(),model:$('#g_model').value.trim(),context_length:Math.max(1024,Math.min(1000000,+$('#g_ctx').value||131072)),presence_penalty:Number.isFinite(parseFloat($('#g_pp').value))?Math.max(-2,Math.min(2,parseFloat($('#g_pp').value))):1},
-     uncensored:{enabled:$('#u_enabled').checked,prompt:$('#u_prompt').value,chat_model:$('#u_chat').value,agent_model:$('#u_agent').value},
+     uncensored:{enabled:$('#u_enabled').checked,prompt:$('#u_prompt').value,chat_model:$('#u_chat').value,agent_model:$('#u_agent').value,free_vram_on_switch:$('#u_free').checked},
      permissions:{autonomo:Object.fromEntries($$('.permgrid select').map(x=>[x.dataset.k,x.value])),wait_s:Math.max(0,Math.round(+$('#s_wait').value*60)),yolo_asks_system:$('#s_ysys').checked,
        allow:$('#s_allow').value.split('\n'),deny:$('#s_deny').value.split('\n')}});
     r.ok?toast(t('saved')):toast(r.error,'err');await loadCfg();if(r.ok)await loadModels();renderSettings()}}

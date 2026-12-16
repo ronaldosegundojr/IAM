@@ -52,7 +52,7 @@ O IAM foi feito para quem quer um agente de IA **na própria máquina**, com con
 - **Extensível no formato Claude Code.** Skills, agentes, comandos, plugins, MCP, `IAM.md`/`CLAUDE.md`/`AGENTS.md` e prompts de sistema.
 - **RAG e memória.** Notebooks com busca híbrida, citações e OCR; memória global e por projeto; busca em conversas salvas.
 - **Interface web local e chat no terminal.** Streaming, blocos de raciocínio, cartões de ferramenta, aprovações, anexos, prévia de documentos e monitor de RAM/VRAM.
-- **Modo Uncensored.** Atalho na barra do chat para alternar entre um modelo de chat uncensored em GGUF e o Gauss8D de contexto longo, trocando modelo e pré-prompt de uma vez.
+- **Modo Uncensored.** Atalho na barra do chat para alternar entre um modelo de chat uncensored em GGUF e o Gauss8D de contexto longo, trocando modelo e pré-prompt de uma vez e liberando a VRAM entre os dois.
 - **Permissões explícitas.** O IAM classifica cada ação e pergunta antes de editar, executar, baixar ou remover, conforme o modo escolhido.
 
 Também fazem parte da experiência detalhes como os **bichinhos ASCII** (gato, baleia, raposa e robô), a cena inicial com o **olho em braille** ou a baleia, temas claro/escuro e tela de prévia de documentos.
@@ -371,7 +371,7 @@ context_length = 131072   # precisa bater com o --max-seq-len do runner
 presence_penalty = 1.0
 ```
 
-**Ligar/desligar:** desligar o toggle tira o provider do roteador do IAM e esconde o modelo; o servidor `invram-run` continua rodando (como o LM Studio/Ollama). Para liberar VRAM quando o modelo estiver ocioso, use `--park ram` (o lançador já usa) ou envie `POST http://127.0.0.1:8088/v1/invram/park`.
+**Ligar/desligar:** desligar o toggle tira o provider do roteador do IAM e esconde o modelo; o servidor `invram-run` continua rodando (como o LM Studio/Ollama). Para liberar VRAM quando o modelo estiver ocioso, use `--park ram` (o lançador já usa), o botão **Colocar em park** em Ajustes › Gauss8D ou `POST http://127.0.0.1:8088/v1/invram/park`.
 
 ### Penalidade de presença e loops
 
@@ -395,7 +395,7 @@ Os pesos do Qwen4-35B-A3B Gauss8D são Apache-2.0. O `invram-run` tem licença p
 
 ## Modo Uncensored
 
-O **Modo Uncensored** é um atalho de modelo + pré-prompt para quem alterna entre dois usos: um chat uncensored em GGUF (por exemplo, o Qwen4 Cloudroom 2-bit no llama.cpp) e tarefas de agente com contexto longo no Gauss8D. Ele não muda o modo de permissão nem relaxa as regras de aprovação de ferramentas: só troca o modelo e o pré-prompt.
+O **Modo Uncensored** é um atalho de modelo + pré-prompt para quem alterna entre dois usos: um chat uncensored em GGUF (por exemplo, o Qwen4 Cloudroom 2-bit no llama.cpp) e tarefas de agente com contexto longo no Gauss8D. Ele não muda o modo de permissão nem relaxa as regras de aprovação de ferramentas: troca o modelo, o pré-prompt e, opcionalmente, libera a VRAM entre os dois.
 
 Configure em **Ajustes › Modo Uncensored**:
 
@@ -403,6 +403,7 @@ Configure em **Ajustes › Modo Uncensored**:
 - **Modelo do atalho Uncensored** — normalmente o seu GGUF uncensored (ex.: `gguf:davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF/Qwen4-35B-A3B-Cloudroom-2bit`).
 - **Modelo do atalho Uncensored 1M** — o Gauss8D (ex.: `gauss8d::invram-g8d-local`).
 - **Pré-prompt do modo** — por padrão `uncensored`.
+- **Liberar VRAM ao alternar** — recomendado em GPUs de 12 GB: ao entrar em `Uncensored 1M`, descarrega o GGUF configurado como chat; ao voltar para `Uncensored` (ou `Normal` saindo do 1M), pede ao runner para colocar o Gauss8D em park. O runner acorda na próxima requisição.
 
 Na barra do chat aparecem três opções: **Normal**, **Uncensored** e **Uncensored 1M**. `Uncensored` aplica o modelo de chat + o pré-prompt; `Uncensored 1M` aplica o Gauss8D + o mesmo pré-prompt; `Normal` restaura o modelo e o pré-prompt que você usava antes. Também dá para trocar o modelo manualmente depois; o seletor apenas indica quando o par configurado está ativo.
 
@@ -414,11 +415,12 @@ enabled = true
 prompt = "uncensored"
 chat_model = "gguf:davidondrej/Qwen4-35B-A3B-Cloudroom-GGUF/Qwen4-35B-A3B-Cloudroom-2bit"
 agent_model = "gauss8d::invram-g8d-local"
+free_vram_on_switch = true
 ```
 
 O pré-prompt padrão fica em [assets/defaults/prompts/uncensored.md](assets/defaults/prompts/uncensored.md) e é instalado em `~/.iam/prompts/uncensored.md`. Ele pede respostas diretas, sem sermões, moralização ou disclaimers não solicitados, mantendo as regras de uso de ferramentas (ler antes de editar, confirmar ações destrutivas, não inventar resultados). Edite o arquivo para ajustar o tom. No terminal, os mesmos efeitos podem ser obtidos com `/model <spec>` e `/prompt uncensored`.
 
-Para o atalho `Uncensored`, o Cloudroom GGUF é carregado pelo fluxo normal do llama.cpp (o IAM gerencia o `llama-server`); o atalho `Uncensored 1M` só funciona quando o `invram-run` estiver rodando e o provider Gauss8D estiver ligado. O atalho não inicia nem encerra nenhum dos dois servidores.
+Para o atalho `Uncensored`, o Cloudroom GGUF é carregado pelo fluxo normal do llama.cpp (o IAM gerencia o `llama-server`); o atalho `Uncensored 1M` só funciona quando o `invram-run` estiver rodando e o provider Gauss8D estiver ligado. O atalho não inicia nem encerra nenhum dos dois servidores. Sem a opção de liberar VRAM, os dois modelos podem ficar carregados ao mesmo tempo — em 12 GB isso não cabe; nesse caso, descarregue o Cloudroom em **Modelos › Descarregar** e use **Ajustes › Gauss8D › Colocar em park** antes de alternar.
 
 ## Interface web
 

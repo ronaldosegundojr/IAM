@@ -217,6 +217,19 @@ impl Endpoint {
         Ok(r.json().await?)
     }
 
+    /// Pede ao invram-run para colocar o Gauss8D em park (descarrega a GPU).
+    pub async fn park_invram(&self) -> Result<Value> {
+        let r = self
+            .auth(http().post(format!("{}/v1/invram/park", self.root())))
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await?;
+        if !r.status().is_success() {
+            bail!("{}: HTTP {}", self.name, r.status());
+        }
+        Ok(r.json().await?)
+    }
+
     pub async fn list_models(&self) -> Result<Vec<ModelInfo>> {
         let c = http();
         let device = self.device.clone().unwrap_or_else(|| "local".into());

@@ -517,6 +517,9 @@ async fn set_config(State(app): State<App>, Json(v): Json<Value>) -> impl IntoRe
         if let Some(x) = uv["agent_model"].as_str() {
             u.agent_model = x.to_string();
         }
+        if let Some(x) = uv["free_vram_on_switch"].as_bool() {
+            u.free_vram_on_switch = x;
+        }
         u.normalize();
         c.uncensored = u;
     }
@@ -585,6 +588,22 @@ async fn gauss8d_status(State(app): State<App>) -> impl IntoResponse {
         "models": models_json,
         "error": error,
     }))
+}
+
+async fn gauss8d_park(State(app): State<App>) -> impl IntoResponse {
+    let cfg = crate::config::Config::load(&app.rt().cwd).unwrap_or_default();
+    let g = cfg.gauss8d.clone();
+    let ep = crate::llm::Endpoint {
+        name: "gauss8d".into(),
+        base_url: g.base_url,
+        api_key: crate::config::resolve_key(&Some(g.api_key)),
+        kind: "openai".into(),
+        device: None,
+    };
+    match ep.park_invram().await {
+        Ok(v) => Json(json!({"ok": true, "result": v})),
+        Err(e) => Json(json!({"ok": false, "error": format!("{e:#}")})),
+    }
 }
 
 // ---------------- pastas de modelos ----------------
@@ -1724,6 +1743,7 @@ pub async fn serve(
         .route("/api/system", get(system))
         .route("/api/config", get(get_config).post(set_config))
         .route("/api/gauss8d/status", get(gauss8d_status))
+        .route("/api/gauss8d/park", post(gauss8d_park))
         .route("/api/ps", get(ps))
         .route("/api/status", get(status))
         .route("/api/models/load", post(load_model))
