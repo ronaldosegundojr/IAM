@@ -322,3 +322,85 @@ mod memoria_e_entrega {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod gauss8d {
+    use crate::config::Config;
+    use crate::llm::{GenParams, Router};
+
+    #[test]
+    fn toggle_controla_o_provider() {
+        let mut cfg = Config::default();
+        assert!(!cfg.gauss8d.enabled);
+        assert!(!Router::from_config(&cfg)
+            .endpoints
+            .iter()
+            .any(|e| e.name == "gauss8d"));
+
+        cfg.gauss8d.enabled = true;
+        let router = Router::from_config(&cfg);
+        let ep = router
+            .endpoints
+            .iter()
+            .find(|e| e.name == "gauss8d")
+            .expect("provider gauss8d ativo");
+        assert_eq!(ep.base_url, "http://127.0.0.1:8088/v1");
+        assert_eq!(ep.kind, "openai");
+    }
+
+    #[test]
+    fn defaults_de_contexto_e_presenca() {
+        let cfg = Config::default();
+        assert_eq!(cfg.gauss8d.context_length, 131_072);
+        assert_eq!(cfg.gauss8d.presence_penalty, 1.0);
+        assert_eq!(cfg.context_for("invram-g8d-local", "gauss8d"), 131_072);
+        assert_eq!(
+            cfg.presence_penalty_for("invram-g8d-local", "gauss8d"),
+            Some(1.0)
+        );
+
+        // Outros providers continuam usando a janela global e não herdam o padrão do Gauss8D.
+        assert_eq!(cfg.context_for("outro-modelo", "lmstudio"), cfg.context_window);
+        assert_eq!(cfg.presence_penalty_for("outro-modelo", "lmstudio"), None);
+
+        let p = GenParams::for_model_with_provider(&cfg, "invram-g8d-local", "gauss8d");
+        assert_eq!(p.presence_penalty, Some(1.0));
+        let p = GenParams::for_model_with_provider(&cfg, "outro-modelo", "lmstudio");
+        assert_eq!(p.presence_penalty, None);
+    }
+
+    #[test]
+    fn normalize_e_presets() {
+        let mut cfg: Config = toml::from_str(
+            r#"
+[gauss8d]
+enabled = true
+context_length = 2000000
+presence_penalty = 3.0
+base_url = " http://127.0.0.1:8088/v1/ "
+"#,
+        )
+        .unwrap();
+        cfg.gauss8d.normalize();
+        assert_eq!(cfg.gauss8d.context_length, 1_000_000);
+        assert_eq!(cfg.gauss8d.presence_penalty, 2.0);
+        assert_eq!(cfg.gauss8d.base_url, "http://127.0.0.1:8088/v1");
+
+        cfg.gauss8d.base_url = "http://127.0.0.1:8088".into();
+        cfg.gauss8d.normalize();
+        assert_eq!(cfg.gauss8d.base_url, "http://127.0.0.1:8088/v1");
+
+        // Preset explícito do modelo tem prioridade sobre o padrão do provider.
+        cfg.model_presets.push(crate::config::ModelPreset {
+            pattern: "*g8d*".into(),
+            context_length: Some(262_144),
+            presence_penalty: Some(0.5),
+            ..Default::default()
+        });
+        assert_eq!(cfg.context_for("invram-g8d-local", "gauss8d"), 262_144);
+        assert_eq!(
+            cfg.presence_penalty_for("invram-g8d-local", "gauss8d"),
+            Some(0.5)
+        );
+    }
+}

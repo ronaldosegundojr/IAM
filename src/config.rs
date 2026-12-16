@@ -25,6 +25,85 @@ fn yes() -> bool {
     true
 }
 
+/// Integração opcional com o Gauss8D (`invram-run`): Qwen4-35B-A3B em 12 GB de VRAM,
+/// exposto como um servidor OpenAI-compatível (normalmente em http://127.0.0.1:8088/v1).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Gauss8dCfg {
+    /// Liga/desliga o provider Gauss8D no IAM. O `invram-run` roda como servidor externo.
+    #[serde(default)]
+    pub enabled: bool,
+    /// URL base OpenAI-compatível do invram-run.
+    #[serde(default = "gauss8d_url")]
+    pub base_url: String,
+    /// Chave local aceita pelo invram-run (qualquer valor não vazio costuma servir).
+    #[serde(default = "gauss8d_key")]
+    pub api_key: String,
+    /// ID do modelo servido (o padrão do invram-run é `invram-g8d-local`).
+    #[serde(default = "gauss8d_model")]
+    pub model: String,
+    /// Janela de contexto usada pelo IAM para esse modelo.
+    /// O runner precisa ser iniciado com `--max-seq-len` igual ou maior.
+    #[serde(default = "gauss8d_ctx")]
+    pub context_length: usize,
+    /// Penalidade de presença padrão para requisições do Gauss8D (1.0 reduz loops).
+    /// Um preset de modelo com `presence_penalty` explícito tem prioridade.
+    #[serde(default = "gauss8d_presence")]
+    pub presence_penalty: f32,
+}
+
+impl Default for Gauss8dCfg {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            base_url: gauss8d_url(),
+            api_key: gauss8d_key(),
+            model: gauss8d_model(),
+            context_length: gauss8d_ctx(),
+            presence_penalty: gauss8d_presence(),
+        }
+    }
+}
+
+impl Gauss8dCfg {
+    /// Normaliza valores vindos do arquivo de configuração ou da interface web.
+    pub fn normalize(&mut self) {
+        self.base_url = self.base_url.trim().trim_end_matches('/').to_string();
+        if self.base_url.is_empty() {
+            self.base_url = gauss8d_url();
+        }
+        // Aceita "http://host:8088" e completa o /v1 da API OpenAI-compatível.
+        if let Some(rest) = self
+            .base_url
+            .strip_prefix("http://")
+            .or_else(|| self.base_url.strip_prefix("https://"))
+        {
+            if !rest.contains('/') {
+                self.base_url.push_str("/v1");
+            }
+        }
+        self.api_key = self.api_key.trim().to_string();
+        self.model = self.model.trim().to_string();
+        self.context_length = self.context_length.clamp(1024, 1_000_000);
+        self.presence_penalty = self.presence_penalty.clamp(-2.0, 2.0);
+    }
+}
+
+fn gauss8d_url() -> String {
+    "http://127.0.0.1:8088/v1".into()
+}
+fn gauss8d_key() -> String {
+    "invram-local".into()
+}
+fn gauss8d_model() -> String {
+    "invram-g8d-local".into()
+}
+fn gauss8d_ctx() -> usize {
+    131_072
+}
+fn gauss8d_presence() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct WebCfg {
     /// duckduckgo | searxng | brave
@@ -202,6 +281,9 @@ pub struct Config {
     pub tool_format: String,
     #[serde(default)]
     pub providers: BTreeMap<String, ProviderCfg>,
+    /// Gauss8D local via invram-run (opcional; ligado/desligado nas configurações)
+    #[serde(default)]
+    pub gauss8d: Gauss8dCfg,
     #[serde(default)]
     pub web: WebCfg,
     #[serde(default)]
@@ -533,6 +615,20 @@ impl Config {
             .context_length
             .unwrap_or(self.context_window)
     }
+    /// Janela efetiva para um provider. O Gauss8D usa sua própria janela
+    /// (a menos que um preset do modelo defina `context_length`).
+    pub fn context_for(&self, model: &str, provider: &str) -> usize {
+        if provider == "gauss8d" && self.preset_for(model).context_length.is_none() {
+            return self.gauss8d.context_length.max(1024);
+        }
+        self.ctx_for(model)
+    }
+    /// Penalidade de presença efetiva: preset do modelo > padrão do Gauss8D.
+    pub fn presence_penalty_for(&self, model: &str, provider: &str) -> Option<f32> {
+        self.preset_for(model).presence_penalty.or_else(|| {
+            (provider == "gauss8d").then_some(self.gauss8d.presence_penalty)
+        })
+    }
     pub fn tool_format_for(&self, model: &str) -> String {
         self.preset_for(model)
             .tool_format
@@ -748,6 +844,7 @@ impl Default for Config {
             tool_format: native(),
             tool_profile: auto_s(),
             providers,
+            gauss8d: Gauss8dCfg::default(),
             web: WebCfg {
                 search_engine: ddg(),
                 ..Default::default()
@@ -879,18 +976,21 @@ impl Config {
                 .ok()
                 .or_else(|| std::env::var("GH_TOKEN").ok());
         }
+        cfg.gauss8d.normalize();
         Ok(cfg)
     }
 
     /// Só o ~/.iam/config.toml, sem a sobreposição do projeto (para gravar sem misturar as duas).
     pub fn load_global() -> Result<Self> {
         let p = Self::path();
-        Ok(if p.exists() {
+        let mut cfg = if p.exists() {
             toml::from_str(&std::fs::read_to_string(&p)?)
                 .with_context(|| format!("erro ao ler {}", p.display()))?
         } else {
             Config::default()
-        })
+        };
+        cfg.gauss8d.normalize();
+        Ok(cfg)
     }
     pub fn save(&self) -> Result<()> {
         let p = Self::path();

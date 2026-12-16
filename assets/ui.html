@@ -1451,7 +1451,18 @@ async function connect(name){const r=await post('/api/connectors',{name});toast(
 
 /* ---------- Ajustes ---------- */
 const ACCENTS=['#e0a43c','#86a9c9','#8fbb7c','#d8664f','#c9b8e8','#e9e5db'];
-function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,o,v)=>`<select id="${id}">${o.map(([a,b])=>`<option value="${a}" ${a==v?'selected':''}>${b}</option>`).join('')}</select>`;
+async function g8dStatus(){const el=$('#g_status');if(!el)return;el.textContent='verificando…';
+  try{const r=await j('/api/gauss8d/status');const off=r.enabled?'':' (desligado no IAM)';
+    if(!r.reachable){el.textContent='sem resposta do runner em '+(r.base_url||'')+off+(r.error?'\n'+r.error:'');return}
+    const h=r.health||{};const prefix=off.trim()?off.trim()+' · ':'';
+    let s=prefix+'online · modelo '+(h.model||r.model||'?')+' · max_seq_len '+(h.max_seq_len??'?')+' · presence_penalty '+(h.presence_penalty??'?')+' · loop-escape '+(h.loop_escape_mode||'?')+' · '+(h.parked?'GPU em park':'GPU ativa');
+    if(r.models?.length)s+='\nmodelos: '+r.models.join(', ');
+    const want=+(S.cfg?.gauss8d?.context_length||0);
+    if(h.max_seq_len&&want&&h.max_seq_len<want)s+='\nAVISO: o runner está com max_seq_len='+h.max_seq_len+', menor que os '+want+' tokens configurados. Inicie-o com --max-seq-len '+want+'.';
+    if(h.presence_penalty!=null&&S.cfg?.gauss8d&&Math.abs(Number(h.presence_penalty)-Number(S.cfg.gauss8d.presence_penalty))>1e-6)s+='\nINFO: o IAM envia presence_penalty='+S.cfg.gauss8d.presence_penalty+' em cada requisição; o runner está com '+h.presence_penalty+'.';
+    el.textContent=s;
+  }catch(e){el.textContent='não consegui consultar o runner: '+(e.message||e)}}
+function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,o,v)=>`<select id="${id}">${o.map(([a,b])=>`<option value="${a}" ${a==v?'selected':''}>${b}</option>`).join('')}</select>`;const g=c.gauss8d||{};
   $('#sbody').innerHTML=`
   <div class="sect glass"><h3>Aparência</h3>
     <div class="field"><label>Tema</label><div class="seg" id="s_theme"><button data-v="dark" class="${u.theme!=='light'?'on':''}">Escuro</button><button data-v="light" class="${u.theme==='light'?'on':''}">Claro</button></div></div>
@@ -1487,6 +1498,15 @@ function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,
     <div class="field"><label>Navegador do agente<small>próprio: o IAM abre um Chrome/Edge com perfil separado · seu: usa o Chrome/Edge que você já tem aberto, com seus logins, sem extensão</small></label>${sel('s_bmode',[['proprio','Próprio do IAM'],['usuario','Meu navegador'],['auto','Meu, se disponível; senão o próprio']],c.browser?.mode||'proprio')}</div>
     <div class="field"><label>Navegador próprio sem janela<small>headless</small></label><label class="sw"><input type="checkbox" id="s_bhead" ${c.browser?.headless?'checked':''}><i></i></label></div>
     <div class="field"><label>Situação dos navegadores</label><pre id="s_bstat" style="white-space:pre-wrap;font-size:12px;margin:0;color:var(--dim)">verificando…</pre></div></div>
+  <div class="sect glass" id="s_g8d"><h3>${ic('bolt')}Gauss8D (invram-run)</h3>
+    <small style="color:var(--dim);display:block;margin-bottom:10px">Qwen4-35B-A3B Gauss8D: modelo de ~12 GB de VRAM com contexto de até 1M usando o <a href="https://github.com/invram-labs/invram-run" target="_blank" rel="noopener">invram-run</a> (Linux, WSL2 ou Docker). O IAM conecta a um servidor já iniciado; ele não inicia o runner automaticamente. Inicie-o com <code>--max-seq-len</code> igual à janela abaixo e <code>--presence-penalty</code> 1.0. No Windows, use WSL2/Docker; veja o README.</small>
+    <div class="field"><label>Usar Gauss8D<small>liga/desliga o provider no IAM</small></label><label class="sw"><input type="checkbox" id="g_enabled" ${g.enabled?'checked':''}><i></i></label></div>
+    <div class="field"><label>URL do invram-run</label><input class="input" id="g_url" value="${esc(g.base_url||'http://127.0.0.1:8088/v1')}" placeholder="http://127.0.0.1:8088/v1"></div>
+    <div class="field"><label>ID do modelo servido</label><input class="input" id="g_model" value="${esc(g.model||'invram-g8d-local')}" placeholder="invram-g8d-local"></div>
+    <div class="field"><label>Janela do Gauss8D (max_seq_len)<small>128K é o padrão seguro em 32 GB; até 1M depende de RAM e do WSL. O runner precisa ser iniciado com o mesmo valor.</small></label><input type="number" id="g_ctx" min="1024" max="1000000" step="1024" value="${Number.isFinite(+g.context_length)?+g.context_length:131072}" style="max-width:160px"></div>
+    <div class="field"><label>Penalidade de presença<small>1.0 ajuda a evitar loops; presets específicos do modelo podem sobrescrever</small></label><input type="number" id="g_pp" min="-2" max="2" step="0.05" value="${Number.isFinite(+g.presence_penalty)?+g.presence_penalty:1}" style="max-width:120px"></div>
+    <div class="field" style="display:block"><label>Situação do runner</label><pre id="g_status" style="white-space:pre-wrap;font-size:12px;margin:0;color:var(--dim)">verificando…</pre></div>
+    <div class="row" style="gap:8px"><button class="btn sm" id="g_check">Verificar conexão</button><span style="font-size:12px;color:var(--dim)">O runner precisa estar rodando (WSL2/Docker) para o modelo aparecer em Modelos.</span></div></div>
   <div class="sect glass"><h3>${ic('book')}Memória</h3>
     <small style="color:var(--dim);display:block;margin-bottom:10px">Memória persistente entre conversas (como a "Memória" do Claude, mas local): fatos e preferências duráveis que entram no prompt de todas as conversas. O agente também pode acrescentar com a ferramenta <code>memory</code> (escopo <code>global</code> ou <code>projeto</code>). Não guarde senhas, tokens nem dados temporários. Arquivo: <code>~/.iam/memory.md</code>.</small>
     <div class="field" style="display:block"><label>Memória global</label><textarea id="s_memory" rows="8" placeholder="- Prefiro respostas curtas e diretas&#10;- Meus projetos ficam em C:/projetos">${esc(c.memory||'')}</textarea></div></div>
@@ -1505,12 +1525,13 @@ function renderSettings(){const c=S.cfg;if(!c)return;const u=c.ui;const sel=(id,
   $('#s_fs').oninput=e=>{$('#fsv').textContent=e.target.value+'px';document.documentElement.style.setProperty('--fs',e.target.value+'px')};
   $('#s_temp').oninput=e=>$('#tv').textContent=e.target.value;
   j('/api/browser/status').then(r=>{const el=$('#s_bstat');if(el)el.textContent=r.text}).catch(()=>{});
-  initDirs();initWs();renderPetPicker();
+  initDirs();initWs();renderPetPicker();g8dStatus();const gck=$('#g_check');if(gck)gck.onclick=g8dStatus;
   $('#s_save').onclick=async()=>{const r=await post('/api/config',{language:$('#s_lang').value,ui:{theme,accent:acc,font_size:+$('#s_fs').value,show_reasoning:$('#s_reas').checked,show_tool_output:$('#s_tout').checked,show_stats:$('#s_stats').checked},
      system_prompt:$('#s_prompt').value,extra_instructions:$('#s_extra').value,permission_mode:$('#s_mode').value,temperature:+$('#s_temp').value,context_window:+$('#s_ctx').value,compact_at:Math.max(0.3,Math.min(0.9,(+$('#s_compact').value||70)/100)),memory:$('#s_memory').value,browser:{mode:$('#s_bmode').value,headless:$('#s_bhead').checked},
+     gauss8d:{enabled:$('#g_enabled').checked,base_url:$('#g_url').value.trim(),model:$('#g_model').value.trim(),context_length:Math.max(1024,Math.min(1000000,+$('#g_ctx').value||131072)),presence_penalty:Number.isFinite(parseFloat($('#g_pp').value))?Math.max(-2,Math.min(2,parseFloat($('#g_pp').value))):1},
      permissions:{autonomo:Object.fromEntries($$('.permgrid select').map(x=>[x.dataset.k,x.value])),wait_s:Math.max(0,Math.round(+$('#s_wait').value*60)),yolo_asks_system:$('#s_ysys').checked,
        allow:$('#s_allow').value.split('\n'),deny:$('#s_deny').value.split('\n')}});
-    r.ok?toast(t('saved')):toast(r.error,'err');await loadCfg();renderSettings()}}
+    r.ok?toast(t('saved')):toast(r.error,'err');await loadCfg();if(r.ok)await loadModels();renderSettings()}}
 
 // ---- pastas de modelos ----
 function dirStatus(path,kind){const d=(S.mdirs?.dirs||[]).find(x=>x.kind===kind&&x.path.replace(/[\\/]+$/,'').toLowerCase()===String(path).replace(/[\\/]+$/,'').toLowerCase());

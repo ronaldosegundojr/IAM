@@ -69,6 +69,14 @@ impl GenParams {
                 .unwrap_or_default(),
         }
     }
+    /// Como `for_model`, mas aplica os padrões do provider (ex.: presence_penalty 1.0 do Gauss8D).
+    pub fn for_model_with_provider(cfg: &Config, model: &str, provider: &str) -> Self {
+        let mut p = Self::for_model(cfg, model);
+        if let Some(pen) = cfg.presence_penalty_for(model, provider) {
+            p.presence_penalty = Some(pen);
+        }
+        p
+    }
     pub fn simple(t: f32) -> Self {
         Self {
             temperature: Some(t),
@@ -194,6 +202,19 @@ impl Endpoint {
             Some(k) if !k.is_empty() => rb.bearer_auth(k),
             _ => rb,
         }
+    }
+
+    /// Consulta `/health` de um servidor local (usado pelo invram-run do Gauss8D).
+    pub async fn health(&self) -> Result<Value> {
+        let r = self
+            .auth(http().get(format!("{}/health", self.root())))
+            .timeout(Duration::from_secs(2))
+            .send()
+            .await?;
+        if !r.status().is_success() {
+            bail!("{}: HTTP {}", self.name, r.status());
+        }
+        Ok(r.json().await?)
     }
 
     pub async fn list_models(&self) -> Result<Vec<ModelInfo>> {
@@ -601,6 +622,17 @@ impl Router {
                 base_url: p.base_url.clone(),
                 api_key: key,
                 kind: p.kind.clone(),
+                device: None,
+            });
+        }
+        // Gauss8D (invram-run): provider local opcional, exposto via API OpenAI-compatível.
+        // Fica desligado por padrão e só entra no roteador quando ativado nas configurações.
+        if cfg.gauss8d.enabled {
+            endpoints.push(Endpoint {
+                name: "gauss8d".into(),
+                base_url: cfg.gauss8d.base_url.clone(),
+                api_key: crate::config::resolve_key(&Some(cfg.gauss8d.api_key.clone())),
+                kind: "openai".into(),
                 device: None,
             });
         }

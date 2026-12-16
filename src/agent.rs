@@ -264,6 +264,18 @@ impl Agent {
             .unwrap_or_else(|| self.model_spec.clone())
     }
 
+    /// Nome do provider do modelo atual ("gguf", "lmstudio", "gauss8d"…).
+    /// Usa o endpoint resolvido quando disponível e, se ainda não houver, o prefixo de `model_spec`.
+    pub fn provider_name(&self) -> String {
+        if let Some((e, _)) = &self.endpoint {
+            return e.name.clone();
+        }
+        self.model_spec
+            .split_once("::")
+            .map(|(p, _)| p.to_string())
+            .unwrap_or_default()
+    }
+
     pub fn prompt_name(&self) -> String {
         self.prompt
             .clone()
@@ -273,7 +285,10 @@ impl Agent {
 
     pub fn context_window(&self) -> usize {
         // limite do preset/config, sem passar do máximo do modelo quando conhecido
-        let c = self.ctx.cfg.ctx_for(&self.model_id());
+        let c = self
+            .ctx
+            .cfg
+            .context_for(&self.model_id(), &self.provider_name());
         match self.real_ctx {
             Some(r) if r >= 512 && r < c => r,
             _ => c,
@@ -345,7 +360,10 @@ impl Agent {
         }
         // GGUF carregado com janela menor que a configurada: recarrega com a janela do preset
         // (o llama-server não muda o contexto sem recarregar; o --fit reduz se não couber)
-        let conf = self.ctx.cfg.ctx_for(&self.model_id());
+        let conf = self
+            .ctx
+            .cfg
+            .context_for(&self.model_id(), &self.provider_name());
         let is_gguf = self.endpoint.as_ref().map(|e| e.0.name == "gguf").unwrap_or(false);
         if is_gguf && self.ctx.depth == 0 && win < conf && self.grow_tried != Some(win) {
             self.grow_tried = Some(win);
@@ -889,7 +907,8 @@ impl Agent {
             } else {
                 format!("{}::{}", e.0.name, e.1)
             };
-            // contexto real do modelo carregado (o LM Studio carrega com 4096 por padrão no modo JIT)
+            // Contexto real do modelo carregado (LM Studio/Ollama/llama-server) ou informado
+            // pelo /health do invram-run (Gauss8D).
             {
                 let ls = crate::modelctl::ps(&self.ctx.cfg).await;
                 let id = e.1.trim_start_matches("gguf:").to_lowercase();
@@ -901,11 +920,31 @@ impl Agent {
                     })
                     .and_then(|l| l.context)
                     .map(|c| c as usize);
+                let mut runner_short = false;
+                if e.0.name == "gauss8d" {
+                    if let Ok(h) = e.0.health().await {
+                        if let Some(ms) = h["max_seq_len"].as_u64() {
+                            self.real_ctx = Some(ms as usize);
+                            runner_short = (ms as usize) < self.ctx.cfg.context_for(&e.1, &e.0.name);
+                        }
+                    }
+                }
                 if let Some(r) = self.real_ctx {
-                    let c = self.ctx.cfg.ctx_for(&e.1);
+                    let c = self.ctx.cfg.context_for(&e.1, &e.0.name);
                     if r < c && self.ctx.depth == 0 {
+                        let message = if runner_short {
+                            format!(
+                                "o invram-run está com max_seq_len={r}, menor que os {c} tokens configurados para o Gauss8D. \
+                                 Inicie-o com --max-seq-len {c} ou ajuste a janela em Ajustes › Gauss8D; por enquanto o IAM usa {r}."
+                            )
+                        } else {
+                            format!(
+                                "o modelo foi carregado com contexto de {r} tokens (menor que os {c} configurados). \
+                                 Para mais espaço, descarregue e carregue de novo com um contexto maior."
+                            )
+                        };
                         let _ = self.ctx.events.send(AgentEvent::Info {
-                            message: format!("o modelo foi carregado com contexto de {r} tokens (menor que os {c} configurados). Para mais espaço, descarregue e carregue de novo com um contexto maior."),
+                            message,
                         });
                     }
                 }
@@ -1091,8 +1130,10 @@ impl Agent {
             Message::system(sys),
             Message::user(truncate(&old, self.context_window())),
         ];
+        let mut cparams = crate::llm::GenParams::simple(0.2);
+        cparams.presence_penalty = self.ctx.cfg.presence_penalty_for(&model, &ep.name);
         let r = ep
-            .chat(&model, &req, &[], &crate::llm::GenParams::simple(0.2), |_| {})
+            .chat(&model, &req, &[], &cparams, |_| {})
             .await?;
         let resumes_with_assistant = self
             .messages
@@ -1170,7 +1211,11 @@ impl Agent {
         if xml && self.ctx.depth == 0 {
             let _ = self.ctx.events.send(AgentEvent::Info { message: "ferramentas no formato de prompt (o chat template deste modelo não aceita ferramentas nativas)".into() });
         }
-        let mut params = crate::llm::GenParams::for_model(&self.ctx.cfg, &self.model_id());
+        let mut params = crate::llm::GenParams::for_model_with_provider(
+            &self.ctx.cfg,
+            &self.model_id(),
+            &self.provider_name(),
+        );
         params.local = self
             .endpoint
             .as_ref()

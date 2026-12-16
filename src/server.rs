@@ -425,6 +425,7 @@ async fn get_config(State(app): State<App>) -> impl IntoResponse {
     Json(json!({
         "language": c.language, "ui": c.ui, "system_prompt": c.system_prompt, "extra_instructions": c.extra_instructions,
         "roles": c.roles, "default_model": c.default_model, "permission_mode": c.permission_mode,
+        "gauss8d": c.gauss8d,
         "temperature": c.temperature, "context_window": c.context_window, "compact_at": c.compact_at, "max_loaded": c.models.max_loaded,
         "memory": crate::memory::read_global(),
         "browser": {"mode": c.browser.mode, "headless": c.browser.headless},
@@ -478,6 +479,29 @@ async fn set_config(State(app): State<App>, Json(v): Json<Value>) -> impl IntoRe
     if let Some(x) = v["max_loaded"].as_u64() {
         c.models.max_loaded = x as usize;
     }
+    if let Some(gv) = v.get("gauss8d") {
+        let mut g = c.gauss8d.clone();
+        if let Some(x) = gv["enabled"].as_bool() {
+            g.enabled = x;
+        }
+        if let Some(x) = gv["base_url"].as_str() {
+            g.base_url = x.to_string();
+        }
+        if let Some(x) = gv["api_key"].as_str() {
+            g.api_key = x.to_string();
+        }
+        if let Some(x) = gv["model"].as_str() {
+            g.model = x.to_string();
+        }
+        if let Some(x) = gv["context_length"].as_u64() {
+            g.context_length = x as usize;
+        }
+        if let Some(x) = gv["presence_penalty"].as_f64() {
+            g.presence_penalty = x as f32;
+        }
+        g.normalize();
+        c.gauss8d = g;
+    }
     if let Ok(w) = serde_json::from_value::<crate::config::WorkspaceCfg>(v["workspace"].clone()) {
         let mut w = w;
         w.trusted_dirs = w.trusted_dirs.into_iter().map(|d| d.trim().trim_matches('"').to_string()).filter(|d| !d.is_empty()).collect();
@@ -512,6 +536,37 @@ async fn set_config(State(app): State<App>, Json(v): Json<Value>) -> impl IntoRe
         }
         Err(e) => Json(json!({"ok": false, "error": e.to_string()})),
     }
+}
+
+/// Situação do servidor invram-run do Gauss8D (usado pela seção Gauss8D em Ajustes).
+async fn gauss8d_status(State(app): State<App>) -> impl IntoResponse {
+    let cfg = crate::config::Config::load(&app.rt().cwd).unwrap_or_default();
+    let g = cfg.gauss8d.clone();
+    let ep = crate::llm::Endpoint {
+        name: "gauss8d".into(),
+        base_url: g.base_url.clone(),
+        api_key: crate::config::resolve_key(&Some(g.api_key.clone())),
+        kind: "openai".into(),
+        device: None,
+    };
+    let (health, models) = tokio::join!(ep.health(), ep.list_models());
+    let health_json = health.as_ref().ok().cloned();
+    let models_json: Vec<String> = models
+        .as_ref()
+        .map(|v| v.iter().map(|m| m.id.clone()).collect())
+        .unwrap_or_default();
+    let error = health.as_ref().err().map(|e| format!("{e:#}"));
+    Json(json!({
+        "enabled": g.enabled,
+        "base_url": g.base_url,
+        "model": g.model,
+        "context_length": g.context_length,
+        "presence_penalty": g.presence_penalty,
+        "reachable": health.is_ok(),
+        "health": health_json,
+        "models": models_json,
+        "error": error,
+    }))
 }
 
 // ---------------- pastas de modelos ----------------
@@ -1650,6 +1705,7 @@ pub async fn serve(
         .route("/api/context", post(context_api))
         .route("/api/system", get(system))
         .route("/api/config", get(get_config).post(set_config))
+        .route("/api/gauss8d/status", get(gauss8d_status))
         .route("/api/ps", get(ps))
         .route("/api/status", get(status))
         .route("/api/models/load", post(load_model))
