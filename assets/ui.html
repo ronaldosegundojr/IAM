@@ -930,7 +930,7 @@ function toolCard(id,name,args,agent){const box=S.cur||addAsst();const g=actGrou
   let loop='';
   if(g._sig[sig]>=2)loop=`${name} repetida ${g._sig[sig]}x com os mesmos argumentos`;
   if((name==='write_file'||name==='edit_file')&&a.path){const k=name+'::'+a.path;g._path=g._path||{};g._path[k]=(g._path[k]||0)+1;if(g._path[k]>=2)loop=`${name==='write_file'?'arquivo reescrito':'arquivo editado'} ${g._path[k]}x: ${a.path}`}
-  if(loop&&loop!==g._loop){g._loop=loop;g.classList.add('warn');g.querySelector('.rows').insertAdjacentHTML('beforeend',`<div class="arow warnrow">⚠ ${esc(loop)}. Se a mesma chamada se repetir 3x com o mesmo resultado, o IAM interrompe o laço.</div>`);g.open=true}
+  if(loop&&loop!==g._loop){g._loop=loop;g.classList.add('warn');g.querySelector('.rows').insertAdjacentHTML('beforeend',`<div class="arow warnrow">⚠ ${esc(loop)}. O IAM desativa a ferramenta repetida nesta execução e interrompe se o laço continuar.</div>`);g.open=true}
   actLabel(g);return d}
 function finishTool(d,ev){if(!d)return;d.classList.remove('run');if(ev.is_error)d.classList.add('err');
   d.querySelector('.tt b').textContent=d._done||d._run;const g=d.closest('.act');if(g)actLabel(g);

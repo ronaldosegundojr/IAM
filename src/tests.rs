@@ -485,3 +485,31 @@ mod edicao_de_mensagem {
         assert!(!crate::server::truncate_for_user_edit(&mut msgs, 0));
     }
 }
+
+#[cfg(test)]
+mod lacos {
+    #[test]
+    fn recuperacao_de_laco_preserva_as_ferramentas_de_entrega() {
+        for t in [
+            "create_xlsx",
+            "create_docx",
+            "create_pptx",
+            "create_pdf",
+            "create_diagram",
+            "preview_document",
+            "skill",
+            "ask_user",
+        ] {
+            assert!(
+                !crate::agent::EXPLORATION_TOOLS.contains(&t),
+                "a ferramenta de entrega {t} não pode ser bloqueada"
+            );
+        }
+        for t in ["bash", "read_file", "write_file", "glob", "task"] {
+            assert!(
+                crate::agent::EXPLORATION_TOOLS.contains(&t),
+                "a ferramenta de exploração {t} precisa poder ser bloqueada"
+            );
+        }
+    }
+}

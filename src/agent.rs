@@ -65,6 +65,20 @@ pub(crate) struct Deliverable {
     skill: &'static str,
 }
 
+/// Ferramentas de exploração que podem ser desativadas temporariamente quando o agente
+/// entra em laço ou passa do limite de passos com um documento prometido ainda pendente.
+pub(crate) const EXPLORATION_TOOLS: &[&str] = &[
+    "bash", "read_file", "write_file", "edit_file", "list_dir", "make_dir", "glob", "grep",
+    "find_files", "notebook_search", "notebook_read", "notebook_add", "web_search", "web_fetch",
+    "browser", "desktop", "github", "sql", "models", "task", "vision", "install_dependency",
+    "check_environment",
+];
+/// Depois deste número de passos com um documento pendente, o IAM encerra a exploração
+/// e deixa disponíveis as ferramentas de entrega. Evita laços longos de "só explorar".
+const DELIVERABLE_STEP_LIMIT: usize = 30;
+/// Se nem com a exploração bloqueada o documento sair, desiste depois destas tentativas.
+const DELIVERABLE_FORCE_TURNS: usize = 6;
+
 const CREATE_WORDS: &[&str] = &[
     "criar", "crie", "cria", "gerar", "gere", "gera", "fazer", "faça", "faca",
     "monte", "montar", "produzir", "produza", "salvar", "salve", "converter", "converta",
@@ -160,6 +174,8 @@ pub struct Agent {
     grow_tried: Option<usize>,
     /// Ferramentas MCP deixadas de fora por falta de espaço no contexto (avisado uma vez)
     mcp_dropped_warned: bool,
+    /// Ferramentas desativadas nesta execução por repetição/laço (limpas no início de cada run)
+    pub blocked_tools: Vec<String>,
     /// Caracteres por token, calibrado com a contagem real devolvida pelo servidor a cada resposta
     pub chars_per_token: f64,
     pub last_real: Option<u64>,
@@ -252,6 +268,7 @@ impl Agent {
             real_ctx: None,
             grow_tried: None,
             mcp_dropped_warned: false,
+            blocked_tools: vec![],
             chars_per_token: 3.3,
             last_real: None,
         }
@@ -531,6 +548,9 @@ impl Agent {
 
     pub fn tool_specs(&self) -> Vec<ToolSpec> {
         let mut v: Vec<ToolSpec> = self.tools.iter().map(|t| t.spec()).collect();
+        if !self.blocked_tools.is_empty() {
+            v.retain(|s| !self.blocked_tools.iter().any(|b| b == &s.name));
+        }
         if !self.ctx.cfg.roles.vision_enabled || self.ctx.vision_off.load(Ordering::Relaxed) {
             v.retain(|s| s.name != "vision");
         }
@@ -1065,6 +1085,7 @@ impl Agent {
 
     pub fn reset(&mut self) {
         self.messages.clear();
+        self.blocked_tools.clear();
     }
 
     /// Resume as mensagens antigas quando o contexto passa de ~60% da janela (ou se forçado).
@@ -1187,6 +1208,7 @@ impl Agent {
     /// Executa um turno completo: chama o modelo e as ferramentas até o modelo responder sem pedir ferramentas.
     pub async fn run(&mut self, user_input: &str) -> Result<String> {
         self.cancel.store(false, Ordering::SeqCst);
+        self.blocked_tools.clear();
         // pedido de documento nesta tarefa: guarda o tipo para cobrar a entrega no fim
         let mut deliverable_probe = detect_deliverable(user_input);
         if deliverable_probe.is_none() && looks_like_continuation(user_input) {
@@ -1237,10 +1259,14 @@ impl Agent {
         let mut final_text = String::new();
         // últimas chamadas de ferramenta (assinatura + resultado) para detectar repetição em laço
         let mut recent_tools: VecDeque<u64> = VecDeque::new();
+        // instruções extras para os próximos turnos (laço detectado / entrega forçada)
+        let mut directives: Vec<String> = Vec::new();
         let deliverable = deliverable_probe
             .filter(|d| self.tool_specs().iter().any(|t| t.name == d.tool));
         let mut delivered = false;
         let mut tool_steps = 0usize;
+        let mut deliverable_forced = false;
+        let mut deliverable_forced_turns = 0usize;
         for _turn in 0..self.ctx.cfg.max_turns {
             if self.cancel.load(Ordering::SeqCst) {
                 bail!("interrompido");
@@ -1264,6 +1290,35 @@ impl Agent {
             let _ = compacted;
             self.ensure_fits().await?;
             let (ep, model) = self.endpoint.clone().unwrap();
+            // Entrega pendente: depois de muitos passos de exploração, tira as ferramentas
+            // de leitura/execução e obriga o modelo a usar a ferramenta de entrega.
+            if let Some(d) = deliverable {
+                if !delivered && !deliverable_forced && tool_steps >= DELIVERABLE_STEP_LIMIT {
+                    deliverable_forced = true;
+                    for t in EXPLORATION_TOOLS {
+                        if !self.blocked_tools.iter().any(|b| b == t) {
+                            self.blocked_tools.push((*t).to_string());
+                        }
+                    }
+                    let msg = format!(
+                        "[IAM] exploração encerrada após {} passos: as ferramentas de leitura/execução foram desativadas. \
+                         O entregável {} ainda não foi criado. Chame {} agora e conclua; não tente explorar mais.",
+                        tool_steps, d.label, d.tool
+                    );
+                    directives.push(msg.clone());
+                    let _ = self.ctx.events.send(AgentEvent::Info { message: msg });
+                }
+                if deliverable_forced && !delivered {
+                    deliverable_forced_turns += 1;
+                    if deliverable_forced_turns > DELIVERABLE_FORCE_TURNS {
+                        bail!(
+                            "não consegui entregar {} após {} passos de exploração e {} tentativas com a entrega forçada. \
+                             A conversa foi salva; tente dividir a tarefa ou usar outro modelo.",
+                            d.label, tool_steps, DELIVERABLE_FORCE_TURNS
+                        );
+                    }
+                }
+            }
             // chamadas de ferramenta com JSON quebrado no histórico (resposta cortada) fazem o
             // llama-server recusar a conversa inteira com HTTP 500: troca os argumentos por {}
             for m in self.messages.iter_mut() {
@@ -1286,6 +1341,10 @@ impl Agent {
                      a skill {} tem o esquema. Não fique só explorando os dados de entrada.\n",
                     d.label, d.tool, d.skill
                 ));
+            }
+            for dir in &directives {
+                sys_prompt.push_str("\n\n");
+                sys_prompt.push_str(dir);
             }
             let mut msgs = vec![Message::system(sys_prompt)];
             msgs.extend(self.messages.iter().cloned());
@@ -1667,7 +1726,30 @@ impl Agent {
                 let sig = tool_fingerprint(&call.function.name, &call.function.arguments, &out);
                 let repeats = recent_tools.iter().filter(|s| **s == sig).count();
                 if repeats == 1 {
-                    out.push_str("\n\n[aviso do IAM: você já fez exatamente esta mesma chamada e recebeu o mesmo resultado. Não repita: mude a abordagem, corrija o erro ou siga com o que tem.]");
+                    let blocked_name = call.function.name.clone();
+                    let recovery = if let Some(d) = deliverable {
+                        if blocked_name == d.tool {
+                            "O entregável já pode ter sido criado; finalize a resposta com o que tem.".to_string()
+                        } else {
+                            format!("Use {} para entregar {} agora.", d.tool, d.label)
+                        }
+                    } else {
+                        "Mude a abordagem, corrija o erro ou siga com o que tem.".to_string()
+                    };
+                    out.push_str(&format!(
+                        "\n\n[aviso do IAM: você já fez exatamente esta mesma chamada e recebeu o mesmo resultado. \
+                         A ferramenta '{}' foi desativada nesta execução para evitar laço; não a chame de novo. {}]",
+                        blocked_name, recovery
+                    ));
+                    if !self.blocked_tools.iter().any(|b| b == &blocked_name) {
+                        self.blocked_tools.push(blocked_name.clone());
+                        let msg = format!(
+                            "[IAM] repetição idêntica de '{}': ferramenta desativada nesta execução. {}",
+                            blocked_name, recovery
+                        );
+                        directives.push(msg.clone());
+                        let _ = self.ctx.events.send(AgentEvent::Info { message: msg });
+                    }
                 }
                 tool_steps += 1;
                 if let Some(d) = deliverable {
@@ -1737,6 +1819,21 @@ impl Agent {
             args: call.function.arguments.clone(),
             agent: agent.clone(),
         });
+        if self.blocked_tools.iter().any(|b| b == name) {
+            let msg = format!(
+                "[IAM] a ferramenta '{}' foi desativada nesta execução por repetição; use outra abordagem.",
+                name
+            );
+            let _ = self.ctx.events.send(AgentEvent::ToolEnd {
+                id: call.id.clone(),
+                ms: 0,
+                name: name.into(),
+                output: msg.clone(),
+                is_error: true,
+                agent,
+            });
+            return (msg, true);
+        }
         let args: Value = match serde_json::from_str(&call.function.arguments) {
             Ok(v) => v,
             Err(e) => {

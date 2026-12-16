@@ -546,6 +546,15 @@ O agente trabalha com ferramentas reais. As principais estão agrupadas abaixo; 
 | Agente e memória | `skill`, `todo_write`, `ask_user`, `memory`, `chat_search` | Carregam skills, lista de tarefas, perguntas ao usuário, memória global/projeto e busca em conversas salvas. |
 | MCP / conectores | `mcp__<servidor>__<ferramenta>` | Tudo o que os servidores MCP conectados expõem. |
 
+### Laços de ferramentas e entregáveis
+
+Modelos locais pequenos às vezes repetem a mesma chamada em vez de concluir. O IAM não fica só avisando:
+
+- **Chamada idêntica repetida:** quando a mesma ferramenta é chamada com os mesmos argumentos e devolve o mesmo resultado pela 2ª vez, o IAM **desativa aquela ferramenta só pelo resto daquela execução** e injeta uma diretriz no prompt para mudar de abordagem ou entregar o arquivo. O painel de atividade mostra o aviso e a desativação. Se, mesmo assim, a mesma assinatura se repetir 3×, o IAM interrompe com uma mensagem clara.
+- **Entrega pendente após exploração longa:** em pedidos de planilha/apresentação/documento, depois de **30 passos de ferramenta** sem o arquivo criado, o IAM desativa as ferramentas de exploração (ler, listar, buscar, executar, escrever arquivos comuns) e deixa disponíveis as de entrega (`create_xlsx`, `create_docx`, `create_pptx`, `create_pdf`, `create_diagram`, `preview_document`, `skill`, `ask_user`). Se o arquivo ainda não sair em **6 tentativas**, aborta com uma mensagem em vez de continuar por muitos minutos.
+- **Como acompanhar:** os avisos `[IAM] ...` aparecem no painel de atividade e no histórico; o resumo mostra "⚠ possível repetição", as chamadas e as ferramentas. A interrupção pode ser feita a qualquer momento com **Parar/Esc**.
+- Os limites valem apenas para a execução atual; na próxima mensagem as ferramentas voltam ao normal. Tarefas sem documento prometido continuam usando o limite normal de turnos (`max_turns`) e a detecção de repetição.
+
 ### Navegador: o próprio do IAM ou o seu
 
 - **Próprio** (`browser.mode = "proprio"`, padrão): o IAM abre o Chrome/Edge com o perfil `~/.iam/browser-profile`. Os logins feitos nele ficam salvos.
