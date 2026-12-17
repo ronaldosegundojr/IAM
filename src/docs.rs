@@ -590,7 +590,8 @@ impl Tool for CreateXlsx {
                 widgets:[{type:'chart',title,subtitle,span (3-12; 12 = largura toda),rows,chart:{sheet,type:column|bar|line|pie|stacked (area e doughnut viram line e pie, salvo compat:false),categories,values,highlight:'first|last|max'}} | \
                 {type:'ranking',title,sheet (resumo),value,top} | {type:'funnel',title,steps:[{label,value ou formula}]} | {type:'table',title,sheet,columns,top} | {type:'insight',title,items:[{text,tone:pos|neg|info}]}]}. \
                 Grade de 12 unidades: widgets se encaixam em linhas (8+4, 6+6, 4+4+4). Gráficos e minigráficos leem das abas de resumo, então crie os resumos antes. \
-                Formatos: text, integer, decimal, currency, currency0, percent (0-1), percent2, delta, delta_pct (▲/▼), date, datetime, month, multiple. Nível da planilha: palette, colors, theme, title, source, period, purpose, notes."
+                Formatos: text, integer, decimal, currency, currency0, percent (0-1), percent2, delta, delta_pct (▲/▼), date, datetime, month, multiple. Nível da planilha: palette, colors, theme, title, source, period, purpose, notes. \
+                O painel NÃO cria dados: inclua no mesmo spec as abas data/summary que ele referencia; cada aba pedida precisa ser criada. O IAM rejeita o arquivo se uma aba de dados/resumo falhar, se uma aba de dados ficar sem linhas ou se o painel apontar para uma aba inexistente. summary exige from/by/values; widgets e gráficos ficam no dashboard, não no summary."
                 .into(),
             parameters: json!({"type":"object","properties":{
                 "path":{"type":"string"},

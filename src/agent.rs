@@ -1338,8 +1338,11 @@ impl Agent {
                     "\n# Entrega obrigatória desta tarefa\nO usuário pediu {}. Gere o arquivo com a ferramenta {} \
                      (não monte o arquivo final com openpyxl/python) e informe o caminho salvo no final. \
                      Para bases grandes, use um CSV/JSON/XLSX com cabeçalho e passe em rows_from — \
-                     a skill {} tem o esquema. Não fique só explorando os dados de entrada.\n",
-                    d.label, d.tool, d.skill
+                     a skill {} tem o esquema. Inclua no MESMO spec do {} as abas de dados e resumo que o painel \
+                     referencia; o painel não cria dados sozinho, e cada aba pedida precisa ser criada. Não referencie \
+                     CSVs temporários que possam não existir: se precisar, extraia de novo antes. Não fique só explorando \
+                     os dados de entrada.\n",
+                    d.label, d.tool, d.skill, d.tool
                 ));
             }
             for dir in &directives {

@@ -276,7 +276,7 @@ class Book:
                     if missing and len(data_c) == len(hdr):
                         pass  # mesma quantidade: o modelo renomeou os cabeçalhos; fica pela posição
                     elif missing:
-                        warnings.append(f"aba {name}: colunas {missing} não existem em {sh['rows_from']} (cabeçalho do arquivo: {hdr})")
+                        raise ValueError(f"colunas {missing} não existem em {sh['rows_from']} (cabeçalho do arquivo: {hdr})")
                     else:
                         known = {norm(c["header"]) for c in data_c}
                         extra = [{"header": h} for h in hdr if norm(h) not in known]
@@ -287,8 +287,12 @@ class Book:
                         order = [hidx[norm(c["header"])] for c in cols if not c.get("formula")]
                         rows = [[r[i] if i < len(r) else None for i in order] for r in rows]
             except Exception as e:
-                warnings.append(f"aba {name}: não li {sh['rows_from']}: {e}")
+                raise ValueError(f"não li {sh['rows_from']}: {e}") from e
         data_cols = [c for c in cols if not c.get("formula")]
+        if not data_cols:
+            raise ValueError("aba de dados sem colunas (defina columns ou use rows_from com cabeçalho)")
+        if not rows:
+            raise ValueError("aba de dados sem linhas (rows vazio ou rows_from não carregou dados)")
         # formatos inferidos onde não foram dados
         for j, c in enumerate(data_cols):
             if not c.get("format"):
@@ -338,8 +342,6 @@ class Book:
                 elif is_input[j]:
                     cell.font = self.F(10, False, INPUT_FONT)
         last = first + max(n, 1) - 1
-        if n == 0:
-            warnings.append(f"aba {name}: sem linhas de dados")
         # tabela do Excel: filtro, faixas, referências estruturadas
         tname = slug("t_" + name)[:30]
         if n and sh.get("table", True):
@@ -474,18 +476,22 @@ class Book:
     # ---------- resumo com fórmulas (tabela dinâmica que recalcula) ----------
     def summary_sheet(self, sh):
         src = sh.get("from")
-        T = self.tables.get(src) or next(iter(self.tables.values()), None)
+        by = sh.get("by")
+        if not src or not by:
+            raise ValueError("resumo exige 'from' e 'by' (e 'values'); widgets/gráficos ficam no tipo dashboard, não no resumo")
+        T = self.tables.get(src)
         if not T:
-            warnings.append(f"resumo '{sh.get('name')}': não achei a aba de dados '{src}'")
-            return
+            raise ValueError(f"não achei a aba de dados '{src}' (from)")
+        if by not in T["cols"]:
+            raise ValueError(f"coluna '{by}' não existe em {src}")
+        values = sh.get("values", [{"agg": "count"}])
+        for v in values:
+            col = v.get("column")
+            if col and col not in T["cols"]:
+                raise ValueError(f"coluna '{col}' de values não existe em {src}")
         name = safe_sheet(sh.get("name", "Resumo"), self.used)
         ws = self.wb.create_sheet(name)
         self.head(ws, sh.get("title", name), sh.get("subtitle") or f"Calculado a partir da aba {src} (fórmulas que recalculam quando os dados mudam)")
-        by = sh.get("by")
-        if by not in T["cols"]:
-            warnings.append(f"resumo '{name}': coluna '{by}' não existe em {src}")
-            return
-        values = sh.get("values", [{"agg": "count"}])
         # chaves e ordem calculadas aqui; os números ficam em fórmulas
         bi = [c["header"] for c in T["colspec"] if not c.get("formula")].index(by) if by in [c["header"] for c in T["colspec"] if not c.get("formula")] else None
         period = str(sh.get("period") or "").lower()
@@ -502,6 +508,8 @@ class Book:
                 k = dt.datetime(d.year, d.month, 1)
             keys.setdefault(k, 0)
             keys[k] += self.row_value(T, r, values[0].get("column")) if values[0].get("agg", "sum") != "count" else 1
+        if not keys:
+            raise ValueError(f"resumo '{name}' sem linhas (by='{by}' não produziu grupos)")
         if period == "month":
             order = sorted(keys)
         else:
@@ -1430,6 +1438,7 @@ class Book:
         sheets = self.spec.get("sheets", [])
         order = sorted(sheets, key=lambda s: {"inputs": 0, "premissas": 0, "data": 1, "dados": 1, "summary": 2, "resumo": 2, "dashboard": 3, "painel": 3}.get(s.get("type", "data"), 1))
         dash = None
+        errors = []
         for sh in order:
             t = sh.get("type", "data")
             try:
@@ -1442,13 +1451,92 @@ class Book:
                 else:
                     self.data_sheet(sh)
             except Exception as e:
-                warnings.append(f"aba {sh.get('name', t)}: {e}")
+                msg = f"aba {sh.get('name', t)}: {e}"
+                errors.append(msg)
+                warnings.append(msg)
+        if errors:
+            raise ValueError("não gerei as abas pedidas; o arquivo NÃO foi salvo: " + " | ".join(errors))
         if dash:
+            avail = {ws.title for ws in self.wb.worksheets}
+            missing = []
+            for w in (dash.get("widgets") or []):
+                w = w or {}
+                ch = w.get("chart") or {}
+                refs = []
+                if w.get("type") == "chart":
+                    refs.append(ch.get("sheet"))
+                elif w.get("type") in ("ranking", "table"):
+                    refs.append(w.get("sheet"))
+                refs.append(w.get("sheet"))
+                for r in refs:
+                    if r and r not in avail:
+                        missing.append(r)
+                    elif w.get("type") == "chart" and not ch.get("sheet"):
+                        missing.append("(gráfico sem sheet)")
+            for k in (dash.get("kpis") or []):
+                if k.get("sheet") and k["sheet"] not in avail:
+                    missing.append(k["sheet"])
+                sp = k.get("spark") or {}
+                if sp.get("sheet") and sp["sheet"] not in avail:
+                    missing.append(sp["sheet"])
+            if missing:
+                raise ValueError(
+                    "o painel aponta para abas que não existem no arquivo: "
+                    + ", ".join(sorted(set(str(x) for x in missing)))
+                    + ". Inclua essas abas de dados/resumo no mesmo spec; um painel sozinho não cria dados."
+                )
+            chart_bad = []
+            for w in (dash.get("widgets") or []):
+                w = w or {}
+                if w.get("type") != "chart":
+                    if w.get("type") in ("ranking", "table"):
+                        wsh = w.get("sheet")
+                        if not wsh or wsh not in self.tables:
+                            chart_bad.append(f"widget '{w.get('title', w.get('type'))}': a aba '{wsh}' não é uma tabela de dados/resumo")
+                    continue
+                ch = w.get("chart") or {}
+                label = w.get("title") or ch.get("title") or "gráfico"
+                sh = ch.get("sheet")
+                T = self.tables.get(sh)
+                if not sh or T is None:
+                    chart_bad.append(f"'{label}': a aba '{sh}' não é uma tabela de dados/resumo")
+                    continue
+                specs = T.get("colspec") or []
+                cat = ch.get("categories") or (specs[0].get("header") if specs else None)
+                vals = ch.get("values") or ([specs[1].get("header")] if len(specs) > 1 else [])
+                if isinstance(vals, str):
+                    vals = [vals]
+                if not cat or cat not in T["cols"]:
+                    chart_bad.append(f"'{label}': a coluna de categorias '{cat}' não existe em {sh}")
+                bad = [v for v in vals if v not in T["cols"]]
+                if bad:
+                    chart_bad.append(f"'{label}': as colunas de valores {bad} não existem em {sh}")
+                if T.get("first", 1) > T.get("last", 0):
+                    chart_bad.append(f"'{label}': a aba {sh} está sem linhas")
+            for k in (dash.get("kpis") or []):
+                wsh = k.get("sheet")
+                if wsh:
+                    T = self.tables.get(wsh)
+                    if T is None:
+                        chart_bad.append(f"KPI '{k.get('label', '')}': a aba '{wsh}' não é uma tabela de dados/resumo")
+                    elif k.get("column") and k["column"] not in T["cols"]:
+                        chart_bad.append(f"KPI '{k.get('label', '')}': a coluna '{k['column']}' não existe em {wsh}")
+                sp = k.get("spark") or {}
+                if sp.get("sheet"):
+                    T = self.tables.get(sp["sheet"])
+                    if T is None:
+                        chart_bad.append(f"KPI '{k.get('label', '')}': minigráfico aponta para aba inexistente '{sp['sheet']}'")
+                    elif sp.get("column") and sp["column"] not in T["cols"]:
+                        chart_bad.append(f"KPI '{k.get('label', '')}': coluna '{sp['column']}' do minigráfico não existe em {sp['sheet']}")
+            if chart_bad:
+                raise ValueError(
+                    "o painel tem referências sem dados: " + " | ".join(chart_bad)
+                    + ". Corrija sheet/categories/values para apontar para uma aba e colunas existentes."
+                )
             try:
                 self.dashboard_sheet(dash)
             except Exception as e:
-                import traceback
-                warnings.append(f"painel: {e} {traceback.format_exc(limit=2)[-300:]}")
+                raise ValueError(f"painel: {e}") from e
         # ordem das abas: painel, resumos, dados, premissas
         if self.spec.get("about", len(sheets) >= 2):
             self.about_sheet()
